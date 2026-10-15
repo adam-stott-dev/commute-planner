@@ -20,28 +20,27 @@ export default function Login() {
 
   return (
     <>
-      <h1>Commute Planner</h1>
-      <p className="sub">The quickest way into work across Greater Manchester: park and ride or drive, with live traffic.</p>
-      <div className="card">
-        {state.sent ? (
-          <>
-            <h2>Check your email</h2>
-            <p>We've sent a sign-in link to <strong>{email}</strong>. Open it on this device to sign in.</p>
-            <button className="link" onClick={() => setState({ sent: false, error: null, busy: false })}>Use a different email</button>
-          </>
-        ) : (
-          <form onSubmit={send}>
-            <h2>Sign in or create an account</h2>
-            <label htmlFor="email">Email address</label>
-            <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            <div className="row" style={{ marginTop: 12 }}>
+      <header className="topbar"><span className="wordmark"><i aria-hidden="true" />Commute Planner</span></header>
+      <div className="auth">
+        <h1>{state.sent ? "Check your email" : "Sign in"}</h1>
+        <p className="sub">The quickest way into work across Greater Manchester: park and ride or drive, compared on live traffic and cost.</p>
+        <div className="card">
+          {state.sent ? (
+            <>
+              <p>We've sent a sign-in link to <strong>{email}</strong>. Open it on this device to sign in.</p>
+              <button className="link" onClick={() => setState({ sent: false, error: null, busy: false })}>Use a different email</button>
+            </>
+          ) : (
+            <form onSubmit={send}>
+              <label htmlFor="email" style={{ marginTop: 0 }}>Email address</label>
+              <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
               <button className="primary" disabled={state.busy}>{state.busy ? "Sending…" : "Email me a sign-in link"}</button>
-            </div>
-            {state.error && <p className="err">{state.error}</p>}
-            {linkError && !state.error && <p className="err">That sign-in link didn't work or has expired. Send a new one.</p>}
-            <p className="muted small">No password needed. We'll email you a link each time you sign in.</p>
-          </form>
-        )}
+              {state.error && <p className="err small" style={{ marginTop: 12 }}>{state.error}</p>}
+              {linkError && !state.error && <p className="err small" style={{ marginTop: 12 }}>That sign-in link didn't work or has expired. Send a new one.</p>}
+              <p className="hint" style={{ marginTop: 14 }}>No password needed. New here? The same link creates your account.</p>
+            </form>
+          )}
+        </div>
       </div>
     </>
   );
