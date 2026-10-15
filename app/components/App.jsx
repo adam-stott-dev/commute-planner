@@ -65,7 +65,7 @@ function Dashboard() {
     setChecking(false);
   }
 
-  if (error) return <><Header /><p className="err">{error}</p><button onClick={load}>Try again</button></>;
+  if (error) return <><Header /><div className="card empty"><p className="err">{error}</p><button onClick={load}>Try again</button></div></>;
   if (!status) return <><Header /><p className="muted">Loading…</p></>;
   const activeCount = status.routes.filter((r) => r.route.active).length;
   const groups = groupByDest(status.routes);
@@ -73,29 +73,44 @@ function Dashboard() {
   return (
     <>
       <Header email={status.email} onSettings={() => setModal("home")} />
-      {status.profile?.home_label && <p className="sub">From {status.profile.home_label}</p>}
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <span className="muted small">{activeCount} of {status.maxRoutes} routes {local ? "included in live checks" : "checked automatically"}</span>
+      <div className="page-head">
+        <div>
+          <h1>Your commute</h1>
+          {status.profile?.home_label && <p className="sub">From {status.profile.home_label}</p>}
+        </div>
         <div className="row">
           <button onClick={checkNow} disabled={checking || !status.routes.length}>{checking ? "Checking…" : "Check live now"}</button>
           <button className="primary" onClick={() => setModal("add")}>Add route</button>
         </div>
       </div>
-      {note && <p className="muted small">{note}</p>}
+      {note && <p className="notice">{note}</p>}
       {groups.map((g) => <DestGroup key={g.key} group={g} onEdit={(route) => setModal({ edit: route })} />)}
-      {!status.routes.length && <div className="card"><p>No routes yet.</p><button className="primary" onClick={() => setModal("add")}>Add your first route</button></div>}
-      <Legend />
-      {local && (
-        <p className="note">
-          Your home and routes are saved in this browser only. Live checks run when you press Check live now; automatic
-          background checks and sign-in on other devices will come with accounts.
-        </p>
+      {!status.routes.length && (
+        <div className="card empty">
+          <h2>No routes yet</h2>
+          <p>Add where you're going and we'll compare every park and ride with driving all the way.</p>
+          <button className="primary" onClick={() => setModal("add")}>Add your first route</button>
+        </div>
       )}
-      <p className="note">
-        {local ? "Times show an estimate until you press Check live now." : <>Routes marked automatic get a live TomTom traffic check every {status.checkEveryMins} minutes inside their leave window. Other times show an estimate
-        until you press Check live now.</>} Tram times come from TfGM's timetable ({status.timetable?.from} to {status.timetable?.to}): the wait is half the gap between
-        suitable trams, and you get off at whichever stop is quickest to walk from. Costs: fuel at your mpg plus the Metrolink contactless daily cap, or parking if you drive.
-      </p>
+      {!!status.routes.length && <Legend />}
+      <details className="about">
+        <summary>How times and costs are worked out</summary>
+        <p>
+          {activeCount} of {status.maxRoutes} routes {local ? "are included in live checks" : "are checked automatically"}.{" "}
+          {local ? "Times show an estimate until you press Check live now." : <>Routes marked automatic get a live TomTom traffic check every {status.checkEveryMins} minutes inside their leave window. Other times show an estimate
+          until you press Check live now.</>}
+        </p>
+        <p>
+          Tram times come from TfGM's timetable ({status.timetable?.from} to {status.timetable?.to}). The wait is half the gap between
+          suitable trams, and you get off at whichever stop is quickest to walk from. Costs are fuel at your mpg plus the Metrolink contactless daily cap, or parking if you drive.
+        </p>
+        {local && (
+          <p>
+            Your home and routes are saved in this browser only. Live checks run when you press Check live now; automatic
+            background checks and sign-in on other devices will come with accounts.
+          </p>
+        )}
+      </details>
 
       {modal === "home" && <HomeModal profile={status.profile} onClose={() => setModal(status.profile?.home_lat == null ? "home" : null)} onSaved={async () => { setModal(null); await load(); }} />}
       {modal === "add" && <AddRouteModal status={status} activeCount={activeCount} onClose={() => setModal(null)} onSaved={async () => { setModal(null); await load(); }} />}
@@ -118,15 +133,15 @@ async function checkLocal(setNote) {
 
 function Header({ email, onSettings }) {
   return (
-    <div className="spread" style={{ marginBottom: 6 }}>
-      <h1>Commute Planner</h1>
+    <header className="topbar">
+      <span className="wordmark"><i aria-hidden="true" />Commute Planner</span>
       {onSettings && (
-        <div className="row small">
-          <button className="link" onClick={onSettings}>Settings</button>
-          {email && <form action="/auth/signout" method="post"><button className="link" title={email}>Sign out</button></form>}
-        </div>
+        <nav>
+          <button className="ghost sm" onClick={onSettings}>Settings</button>
+          {email && <form action="/auth/signout" method="post"><button className="ghost sm" title={email}>Sign out</button></form>}
+        </nav>
       )}
-    </div>
+    </header>
   );
 }
 
@@ -148,11 +163,14 @@ function DestGroup({ group, onEdit }) {
   const cheapest = usable.reduce((a, b) => (!a || b.journey.cost.total < a.journey.cost.total ? b : a), null)?.route.id;
   const max = Math.max(1, ...usable.map((i) => i.journey.totalMins));
   return (
-    <section style={{ marginBottom: 14 }}>
-      <h2>To {group.label}</h2>
+    <section className="group">
+      <div className="group-head">
+        <h2>To {group.label}</h2>
+        <span className="muted small">{group.items.length} option{group.items.length === 1 ? "" : "s"}, best first</span>
+      </div>
       {group.items.map((it) => (
         <RouteCard key={it.route.id} item={it} max={max} onEdit={() => onEdit(it.route)}
-          tags={[it.route.id === best && usable.length > 1 && ["", "Best"], it.route.id === fastest && usable.length > 1 && ["plain", "Fastest"],
+          tags={[it.route.id === best && usable.length > 1 && ["best", "Best"], it.route.id === fastest && usable.length > 1 && ["plain", "Fastest"],
             it.route.id === cheapest && usable.length > 1 && ["plain", "Cheapest"]].filter(Boolean)} />
       ))}
     </section>
@@ -166,46 +184,58 @@ function RouteCard({ item, tags, max, onEdit }) {
   const at = new Date(takenAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
   const t = j?.tram && j.tram.alight ? j.tram : null;
   const pct = (m) => `${(m / max) * 100}%`;
+  const legs = !j || j.totalMins == null ? [] : [
+    ["seg-drive", "Drive", j.driveMins, j.delayMins ? <span className="delay"> (+{j.delayMins} traffic)</span> : null],
+    ["seg-wait", t ? "Park and wait" : "Park", j.parkMins + (t?.waitMins || 0), t ? <span className="extra"> (every {t.headwayMins})</span> : null],
+    t && ["seg-tram", "Tram", t.tramMins, <span className="extra" key="to"> to {t.alight}</span>],
+    ["seg-walk", "Walk", t ? t.walkMins : j.walkMins || 0, null],
+  ].filter(Boolean);
   return (
-    <div className={`card${tags.some((x) => x[1] === "Best") ? " best" : ""}${!route.active ? " dim" : ""}`}>
-      <div className="spread">
+    <article className={`card route${tags.some((x) => x[1] === "Best") ? " best" : ""}${!route.active ? " dim" : ""}`}>
+      <div className="route-main">
         <div>
           <span className="name">{route.mode === "drive" ? "Drive all the way" : `Park at ${name}`}</span>
-          {tags.map(([c, l]) => <span key={l} className={`tag ${c}`}>{l}</span>)}
-          <div className="muted small">
-            Leave {hhmm(route.leave_from)}–{hhmm(route.leave_to)} · {daysText(route.days)} · {route.active ? (local ? "live checks on" : "automatic") : "paused"}
-          </div>
+          {!!tags.length && <span className="tags">{tags.map(([c, l]) => <span key={l} className={`tag ${c}`}>{l}</span>)}</span>}
+          <div className="meta">Leave {hhmm(route.leave_from)}–{hhmm(route.leave_to)} · {daysText(route.days)} · {route.active ? (local ? "live checks on" : "automatic") : "paused"}</div>
         </div>
-        <div className="total">{j?.totalMins ?? "–"}<small> min</small></div>
+        <div className="figure">
+          <div className="total">{j?.totalMins ?? "–"}<small>min</small></div>
+          {j?.cost && <div className="cost">{money(j.cost.total)} a day</div>}
+        </div>
       </div>
-      {j && j.totalMins != null && (
-        <div className="bar">
-          <span className="seg-drive" style={{ width: pct(j.driveMins) }} />
-          <span className="seg-wait" style={{ width: pct(j.parkMins + (t?.waitMins || 0)) }} />
-          {t && <span className="seg-tram" style={{ width: pct(t.tramMins) }} />}
-          <span className="seg-walk" style={{ width: pct(t ? t.walkMins : j.walkMins || 0) }} />
-        </div>
-      )}
-      {j ? (
-        <div className="small muted">
-          <span className={`tag ${live ? "live" : "est"}`} style={{ marginLeft: 0 }}>{live ? `Live ${at}` : "Estimate"}</span>{" "}
-          Drive {j.driveMins} min{j.delayMins ? <span className="err"> (+{j.delayMins} traffic)</span> : null} · park {j.parkMins}
-          {t ? <> · wait {t.waitMins} (every {t.headwayMins}) · tram {t.tramMins} to {t.alight} · walk {t.walkMins}</> : j.noTrams ? <> · no trams around this time</> : <> · walk {j.walkMins}</>}
-        </div>
-      ) : <div className="muted small">Add your home address to see times.</div>}
-      {j?.cost && (
-        <div className="small" style={{ marginTop: 4 }}>
-          <strong>{money(j.cost.total)}</strong> a day <span className="muted">· fuel {money(j.cost.fuel)}{j.cost.tram ? ` · tram ${money(j.cost.tram)} (zones ${j.cost.zones})` : ""}{j.cost.parking ? ` · parking ${money(j.cost.parking)}` : ""}</span>
-        </div>
-      )}
-      {j?.parkingFull && <div className="warn-text">Car park likely full by {j.parkingFullBy} on weekdays</div>}
-      {t?.borrowed && <div className="warn-text">Tram times are from an earlier week (timetable needs updating)</div>}
-      <div className="row small" style={{ marginTop: 8 }}>
-        <button className="link" onClick={() => setOpen(!open)}>{open ? "Hide details" : "Trams & best time to leave"}</button>
-        <button className="link" onClick={onEdit}>Edit</button>
+      <div className="route-body">
+        {legs.length > 0 && (
+          <>
+            <div className="bar" aria-hidden="true">
+              {legs.map(([c, l, m]) => <span key={l} className={c} style={{ width: pct(m) }} />)}
+              <span className="rest" />
+            </div>
+            <div className="legs">
+              {legs.map(([c, l, m, extra]) => <span key={l}><i className={c} />{l} {m} min{extra}</span>)}
+            </div>
+          </>
+        )}
+        {j && j.totalMins == null && <div className="legs">Drive {j.driveMins} min · {j.noTrams ? "no trams around this time" : "no tram time available"}</div>}
+        {!j && <div className="muted small">Add your home address to see times.</div>}
+        {j?.cost && (
+          <div className="costline">
+            Fuel {money(j.cost.fuel)}{j.cost.tram ? ` · tram ${money(j.cost.tram)} (zones ${j.cost.zones})` : ""}{j.cost.parking ? ` · parking ${money(j.cost.parking)}` : ""}
+          </div>
+        )}
+        {j?.parkingFull && <div className="warn-text">Car park likely full by {j.parkingFullBy} on weekdays</div>}
+        {t?.borrowed && <div className="warn-text">Tram times are from an earlier week (timetable needs updating)</div>}
       </div>
       {open && <Details route={route} journey={j} />}
-    </div>
+      <div className="route-foot">
+        <span className={`status${j && live ? " live" : ""}`}>
+          {!j ? "No times yet" : live ? `Live at ${at}` : "Estimate"}
+        </span>
+        <div className="row">
+          <button className="ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Trams and best time"}</button>
+          <button className="ghost sm" onClick={onEdit}>Edit</button>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -219,20 +249,22 @@ function Details({ route, journey }) {
   }, [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = journey?.tram?.departures ? journey.tram : null;
   return (
-    <div style={{ borderTop: "1px solid var(--line)", marginTop: 8, paddingTop: 8 }}>
+    <div className="details">
       {t && (
         <>
-          <div className="muted small" style={{ marginBottom: 4 }}>Next trams from {t.from}</div>
-          {t.departures.map((d, i) => (
-            <div className="dep" key={i}>
-              <strong>{d.time}</strong><span className="dot" style={{ background: d.colour }} />
-              <span>{d.line} <span className="muted">to {d.to}</span></span>
-              <span className="muted">{d.alight} · {d.tramMins} min</span>
-            </div>
-          ))}
+          <h3>Next trams from {t.from}</h3>
+          <div>
+            {t.departures.map((d, i) => (
+              <div className="dep" key={i}>
+                <strong>{d.time}</strong>
+                <span className="line"><span className="dot" style={{ background: d.colour }} /><span>{d.line} <span className="muted">to {d.to}</span></span></span>
+                <span className="muted">{d.alight} · {d.tramMins} min</span>
+              </div>
+            ))}
+          </div>
         </>
       )}
-      <div className="muted small" style={{ margin: "10px 0 4px" }}>Best time to leave</div>
+      <h3>Best time to leave</h3>
       {!h ? <p className="muted small">Loading…</p> : h.error ? <p className="err small">{h.error}</p> : !h.slots.length ? (
         <p className="muted small">{local ? "Builds up from your live checks in this browser during your leave window."
           : "Builds up from the automatic live checks in your leave window. Check back after the first morning."}</p>
@@ -250,15 +282,15 @@ function Details({ route, journey }) {
 
 function Legend() {
   return (
-    <div className="row small muted" style={{ gap: 14, marginTop: 8 }}>
-      {[["seg-drive", "Drive"], ["seg-wait", "Park + wait"], ["seg-tram", "Tram"], ["seg-walk", "Walk"]].map(([c, l]) => (
-        <span key={l}><i className={c} style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, marginRight: 4 }} />{l}</span>
+    <div className="legend">
+      {[["seg-drive", "Drive"], ["seg-wait", "Park and wait"], ["seg-tram", "Tram"], ["seg-walk", "Walk"]].map(([c, l]) => (
+        <span key={l}><i className={c} />{l}</span>
       ))}
     </div>
   );
 }
 
-function Modal({ title, children, onClose }) {
+function Modal({ title, step, children, actions, onClose }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onClose?.();
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
@@ -266,8 +298,12 @@ function Modal({ title, children, onClose }) {
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="spread" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>{title}</h2>{onClose && <button className="link" onClick={onClose}>Close</button>}</div>
-        {children}
+        <div className="modal-head">
+          <div>{step && <div className="step">{step}</div>}<h2>{title}</h2></div>
+          {onClose && <button className="ghost sm" onClick={onClose}>Close</button>}
+        </div>
+        <div className="modal-body">{children}</div>
+        {actions && <div className="modal-actions">{actions}</div>}
       </div>
     </div>
   );
@@ -284,19 +320,19 @@ function AddressSearch({ label, placeholder, onPick, autoFocus }) {
   }
   return (
     <form onSubmit={search}>
-      <label>{label}</label>
-      <div className="row" style={{ flexWrap: "nowrap" }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} />
-        <button disabled={state.busy || q.trim().length < 3}>{state.busy ? "…" : "Search"}</button>
+      <label htmlFor="addr">{label}</label>
+      <div className="search">
+        <input id="addr" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} autoFocus={autoFocus} autoComplete="off" />
+        <button disabled={state.busy || q.trim().length < 3}>{state.busy ? "Searching…" : "Search"}</button>
       </div>
       {state.error && <p className="err small">{state.error}</p>}
-      {state.results && (
-        <div className="list" style={{ marginTop: 8 }}>
-          {state.results.length ? state.results.map((r, i) => (
+      {state.results && (state.results.length ? (
+        <div className="results">
+          {state.results.map((r, i) => (
             <button type="button" className="result" key={i} onClick={() => onPick(r)}>{r.label}</button>
-          )) : <p className="muted small">No matches in Greater Manchester. Try a postcode.</p>}
+          ))}
         </div>
-      )}
+      ) : <p className="hint">No matches in Greater Manchester. Try a postcode.</p>)}
     </form>
   );
 }
@@ -316,15 +352,19 @@ function HomeModal({ profile, onClose, onSaved }) {
     if (error) setErr(error.message); else onSaved();
   }
   return (
-    <Modal title={first ? "Where do you start from?" : "Settings"} onClose={first ? null : onClose}>
-      {first && <p className="muted small">Your home address is used to work out drive times. {local ? "It's saved in this browser only." : "It's only visible to you."}</p>}
+    <Modal title={first ? "Where do you start from?" : "Settings"} step={first ? "Step 1 of 2" : null} onClose={first ? null : onClose}
+      actions={<><span className="muted small">{first ? "Next: add where you're going" : ""}</span><button className="primary" disabled={!pick} onClick={save}>{first ? "Save and continue" : "Save"}</button></>}>
+      {first && <p className="modal-intro">We use your home address to work out drive times to each park and ride. {local ? "It's saved in this browser only." : "Only you can see it."}</p>}
       {pick ? (
-        <div className="card spread"><span>{pick.label}</span><button className="link" onClick={() => setPick(null)}>Change</button></div>
+        <><div className="label">Home</div><div className="picked"><span>{pick.label}</span><button className="link small" onClick={() => setPick(null)}>Change</button></div></>
       ) : <AddressSearch label="Home address or postcode" placeholder="e.g. M2 5PD" onPick={setPick} autoFocus />}
-      <label htmlFor="mpg">Your car's fuel economy (mpg)</label>
-      <input id="mpg" type="number" min="5" max="150" value={mpg} onChange={(e) => setMpg(e.target.value)} style={{ maxWidth: 120 }} />
+      <label htmlFor="mpg">Fuel economy</label>
+      <div className="row" style={{ flexWrap: "nowrap" }}>
+        <input id="mpg" type="number" min="5" max="150" value={mpg} onChange={(e) => setMpg(e.target.value)} style={{ maxWidth: 100 }} />
+        <span className="muted small">miles per gallon</span>
+      </div>
+      <p className="hint">Used for fuel costs. 30 mpg is a typical petrol car.</p>
       {err && <p className="err small">{err}</p>}
-      <div className="row" style={{ marginTop: 14 }}><button className="primary" disabled={!pick} onClick={save}>Save</button></div>
     </Modal>
   );
 }
@@ -380,53 +420,71 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
   const valid = dest && days.length && from <= to;
   const shown = opts ? (showAll ? opts : opts.slice(0, 6)) : [];
 
+  const first = !status.routes.length;
+  const actions = opts ? (
+    <>
+      <button onClick={() => setOpts(null)}>Back</button>
+      <button className="primary" disabled={!chosen.length || state.busy} onClick={save}>Save {chosen.length} route{chosen.length === 1 ? "" : "s"}</button>
+    </>
+  ) : dest ? (
+    <>
+      <span className="muted small">{!days.length ? "Pick at least one day" : from > to ? "The leave window ends before it starts" : ""}</span>
+      <button className="primary" disabled={!valid || state.busy} onClick={generate}>{state.busy ? "Working it out…" : "Show route options"}</button>
+    </>
+  ) : null;
+
   return (
-    <Modal title="Add a route" onClose={status.routes.length ? onClose : null}>
-      {!dest ? (
+    <Modal title={opts ? "Choose routes to track" : "Add a route"} step={first && status.profile?.home_lat != null ? "Step 2 of 2" : null}
+      onClose={first ? null : onClose} actions={actions}>
+      {!opts && (!dest ? (
         <AddressSearch label="Where are you going?" placeholder="Workplace address or postcode" onPick={(d) => { setDest(d); setOpts(null); }} autoFocus />
       ) : (
-        <div className="card spread"><span>To <strong>{dest.label}</strong></span><button className="link" onClick={() => { setDest(null); setOpts(null); }}>Change</button></div>
-      )}
-      {dest && (
+        <><div className="label">Destination</div><div className="picked"><strong>{dest.label}</strong><button className="link small" onClick={() => { setDest(null); setOpts(null); }}>Change</button></div></>
+      ))}
+      {dest && !opts && (
         <>
-          <div className="row" style={{ flexWrap: "nowrap" }}>
-            <div style={{ flex: 1 }}><label htmlFor="from">Leave between</label><input id="from" type="time" value={from} onChange={(e) => { setFrom(e.target.value); setOpts(null); }} /></div>
-            <div style={{ flex: 1 }}><label htmlFor="to">and</label><input id="to" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <div className="field-row">
+            <div><label htmlFor="from">Leave between</label><input id="from" type="time" value={from} onChange={(e) => { setFrom(e.target.value); setOpts(null); }} /></div>
+            <div><label htmlFor="to">and</label><input id="to" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
           </div>
-          <label>Which days?</label>
+          <div className="label">Days</div>
           <DayPicker days={days} setDays={(d) => { setDays(d); setOpts(null); }} />
-          <label htmlFor="parking">Parking cost if you drive all the way (£ a day)</label>
-          <input id="parking" type="number" min="0" step="0.5" value={parking} onChange={(e) => { setParking(e.target.value); setOpts(null); }} style={{ maxWidth: 120 }} />
-          {!opts && <div className="row" style={{ marginTop: 14 }}><button className="primary" disabled={!valid || state.busy} onClick={generate}>{state.busy ? "Working it out…" : "Show route options"}</button></div>}
+          <label htmlFor="parking">Parking if you drive all the way</label>
+          <div className="row" style={{ flexWrap: "nowrap" }}>
+            <div className="input-prefix"><span>£</span><input id="parking" type="number" min="0" step="0.5" value={parking} onChange={(e) => { setParking(e.target.value); setOpts(null); }} /></div>
+            <span className="muted small">a day</span>
+          </div>
+          {state.error && <p className="err small" style={{ marginTop: 12 }}>{state.error}</p>}
         </>
       )}
       {opts && (
         <>
-          <p className="muted small" style={{ marginTop: 14 }}>
-            Estimated for leaving at {from} (no live traffic yet). Pick the routes to track: {slots ? `${slots} can be checked ${local ? "live" : "automatically on your plan"}` : "you're at the limit, so new routes start paused"}.
+          <p className="modal-intro">
+            To <strong style={{ color: "var(--ink)" }}>{dest.label}</strong>, leaving at {from}. These are estimates without live traffic, quickest overall first.
           </p>
-          {shown.map((o) => {
-            const k = optKey(o), on = chosen.includes(k);
-            return (
-              <label className="choice" key={k} style={{ color: "var(--ink)", margin: 0 }}>
-                <input type="checkbox" checked={on} onChange={(e) => setChosen(e.target.checked ? [...chosen, k] : chosen.filter((x) => x !== k))} />
-                <div style={{ flex: 1 }}>
-                  <div className="spread"><strong>{o.kind === "drive" ? "Drive all the way" : `Park at ${o.name}`}{o.unofficial ? <span className="tag est">unofficial</span> : null}</strong><span>{o.totalMins != null ? `~${o.totalMins} min` : "no trams"}</span></div>
-                  <div className="muted small">
-                    {o.tram?.alight ? `Drive ~${o.driveMins} · tram ${o.tram.tramMins} to ${o.tram.alight} (every ${o.tram.headwayMins}) · walk ${o.tram.walkMins}` : o.kind === "drive" ? `Drive ~${o.driveMins} · park · walk ${o.walkMins}` : "No useful tram from here at that time"}
-                    {o.cost ? ` · ${money(o.cost.total)}/day` : ""}{o.parkingFull ? " · car park usually full by then" : ""}
-                  </div>
-                </div>
-              </label>
-            );
-          })}
-          {!showAll && opts.length > 6 && <button className="link small" onClick={() => setShowAll(true)}>Show all {opts.length} options</button>}
+          <div className="options-head">
+            <span className="label" style={{ margin: 0 }}>{opts.length} options</span>
+            <span className="muted small">{slots ? `${slots} can be checked ${local ? "live" : "automatically on your plan"}` : "At your limit, so new routes start paused"}</span>
+          </div>
+          <div className="choices">
+            {shown.map((o, i) => {
+              const k = optKey(o), on = chosen.includes(k);
+              return (
+                <label className="choice" key={k}>
+                  <input type="checkbox" checked={on} onChange={(e) => setChosen(e.target.checked ? [...chosen, k] : chosen.filter((x) => x !== k))} />
+                  <span className="title"><span className="rank">{i + 1}</span>{o.kind === "drive" ? "Drive all the way" : `Park at ${o.name}`}{o.unofficial ? <span className="tag est" style={{ marginLeft: 8 }}>Unofficial</span> : null}</span>
+                  <span className="mins">{o.totalMins != null ? `${o.totalMins} min` : "No trams"}</span>
+                  <span className="desc">
+                    {o.tram?.alight ? `Drive ${o.driveMins} · tram ${o.tram.tramMins} to ${o.tram.alight}, every ${o.tram.headwayMins} · walk ${o.tram.walkMins}` : o.kind === "drive" ? `Drive ${o.driveMins} · park · walk ${o.walkMins}` : "No useful tram from here at that time"}
+                    {o.cost ? ` · ${money(o.cost.total)} a day` : ""}{o.parkingFull ? " · car park usually full by then" : ""}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {!showAll && opts.length > 6 && <button className="link small" style={{ marginTop: 10 }} onClick={() => setShowAll(true)}>Show all {opts.length} options</button>}
           {chosen.length > slots && <p className="warn-text">{chosen.length - slots} will be saved paused ({local ? `live checks cover ${status.maxRoutes} routes` : `your plan checks ${status.maxRoutes} automatically`}).</p>}
           {state.error && <p className="err small">{state.error}</p>}
-          <div className="row" style={{ marginTop: 14 }}>
-            <button className="primary" disabled={!chosen.length || state.busy} onClick={save}>Save {chosen.length} route{chosen.length === 1 ? "" : "s"}</button>
-            <button onClick={() => setOpts(null)}>Back</button>
-          </div>
         </>
       )}
     </Modal>
@@ -457,22 +515,30 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
     if (error) setErr(error.message); else onSaved();
   }
   return (
-    <Modal title={`Edit route to ${route.dest_label}`} onClose={onClose}>
-      <div className="row" style={{ flexWrap: "nowrap" }}>
-        <div style={{ flex: 1 }}><label htmlFor="efrom">Leave between</label><input id="efrom" type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div style={{ flex: 1 }}><label htmlFor="eto">and</label><input id="eto" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+    <Modal title="Edit route" onClose={onClose}
+      actions={<><button className="ghost danger" style={{ marginLeft: -10 }} onClick={remove}>Delete route</button>
+        <div className="row"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!days.length || from > to} onClick={save}>Save</button></div></>}>
+      <p className="modal-intro">{route.mode === "drive" ? "Drive all the way" : "Park and ride"} to {route.dest_label}</p>
+      <div className="field-row">
+        <div><label htmlFor="efrom">Leave between</label><input id="efrom" type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div><label htmlFor="eto">and</label><input id="eto" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
       </div>
-      <label>Which days?</label>
+      <div className="label">Days</div>
       <DayPicker days={days} setDays={setDays} />
-      {route.mode === "drive" && (<><label htmlFor="epark">Parking cost (£ a day)</label><input id="epark" type="number" min="0" step="0.5" value={parking} onChange={(e) => setParking(e.target.value)} style={{ maxWidth: 120 }} /></>)}
-      <label className="row" style={{ color: "var(--ink)", marginTop: 14 }}>
-        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {local ? "Include in live checks" : "Check automatically"} ({route.active ? activeCount : activeCount + 1} of {max})
+      {route.mode === "drive" && (
+        <>
+          <label htmlFor="epark">Parking</label>
+          <div className="row" style={{ flexWrap: "nowrap" }}>
+            <div className="input-prefix"><span>£</span><input id="epark" type="number" min="0" step="0.5" value={parking} onChange={(e) => setParking(e.target.value)} /></div>
+            <span className="muted small">a day</span>
+          </div>
+        </>
+      )}
+      <label className="toggle">
+        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {local ? "Include in live checks" : "Check automatically"}
+        <span className="muted small">({route.active ? activeCount : activeCount + 1} of {max})</span>
       </label>
       {err && <p className="err small">{err}</p>}
-      <div className="spread" style={{ marginTop: 14 }}>
-        <button className="primary" disabled={!days.length || from > to} onClick={save}>Save</button>
-        <button className="link err" onClick={remove}>Delete route</button>
-      </div>
     </Modal>
   );
 }
