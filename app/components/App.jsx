@@ -1,6 +1,11 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser.js";
+import * as store from "@/lib/local-store.js";
+
+// True in no-database mode: no sign-in, and this browser keeps the data (lib/local-store.js).
+const Local = createContext(false);
+const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hhmm = (t) => String(t || "").slice(0, 5);
@@ -17,11 +22,17 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
   return d;
 }
-const friendly = (e) => (String(e?.message || e).includes("route_limit")
-  ? "The free plan checks 2 routes automatically. Pause one first (premium with up to 10 is coming)."
+const friendly = (e, local) => (String(e?.message || e).includes("route_limit")
+  ? local ? "This browser can keep up to 10 routes. Delete one first."
+    : "The free plan checks 2 routes automatically. Pause one first (premium with up to 10 is coming)."
   : String(e?.message || e));
 
-export default function App() {
+export default function App({ local = false }) {
+  return <Local.Provider value={local}><Dashboard /></Local.Provider>;
+}
+
+function Dashboard() {
+  const local = useContext(Local);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null); // "home" | "add" | { edit: route }
@@ -29,8 +40,14 @@ export default function App() {
   const [note, setNote] = useState(null);
 
   const load = useCallback(async () => {
-    try { setStatus(await api("/api/status")); setError(null); } catch (e) { setError(e.message); }
-  }, []);
+    try {
+      if (local) {
+        const d = store.localData();
+        setStatus(await post("/api/status", { profile: d.profile, routes: d.routes, recent: d.readings.slice(-200) }));
+      } else setStatus(await api("/api/status"));
+      setError(null);
+    } catch (e) { setError(e.message); }
+  }, [local]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!status || modal) return;
@@ -40,8 +57,11 @@ export default function App() {
 
   async function checkNow() {
     setChecking(true); setNote(null);
-    try { const r = await api("/api/check", { method: "POST" }); if (r.note) setNote(r.note); await load(); }
-    catch (e) { setNote(e.message); }
+    try {
+      if (local) await checkLocal(setNote);
+      else { const r = await api("/api/check", { method: "POST" }); if (r.note) setNote(r.note); }
+      await load();
+    } catch (e) { setNote(e.message); }
     setChecking(false);
   }
 
@@ -55,7 +75,7 @@ export default function App() {
       <Header email={status.email} onSettings={() => setModal("home")} />
       {status.profile?.home_label && <p className="sub">From {status.profile.home_label}</p>}
       <div className="spread" style={{ marginBottom: 12 }}>
-        <span className="muted small">{activeCount} of {status.maxRoutes} routes checked automatically</span>
+        <span className="muted small">{activeCount} of {status.maxRoutes} routes {local ? "included in live checks" : "checked automatically"}</span>
         <div className="row">
           <button onClick={checkNow} disabled={checking || !status.routes.length}>{checking ? "Checking…" : "Check live now"}</button>
           <button className="primary" onClick={() => setModal("add")}>Add route</button>
@@ -65,9 +85,15 @@ export default function App() {
       {groups.map((g) => <DestGroup key={g.key} group={g} onEdit={(route) => setModal({ edit: route })} />)}
       {!status.routes.length && <div className="card"><p>No routes yet.</p><button className="primary" onClick={() => setModal("add")}>Add your first route</button></div>}
       <Legend />
+      {local && (
+        <p className="note">
+          Your home and routes are saved in this browser only. Live checks run when you press Check live now; automatic
+          background checks and sign-in on other devices will come with accounts.
+        </p>
+      )}
       <p className="note">
-        Routes marked automatic get a live TomTom traffic check every {status.checkEveryMins} minutes inside their leave window. Other times show an estimate
-        until you press Check live now. Tram times come from TfGM's timetable ({status.timetable?.from} to {status.timetable?.to}): the wait is half the gap between
+        {local ? "Times show an estimate until you press Check live now." : <>Routes marked automatic get a live TomTom traffic check every {status.checkEveryMins} minutes inside their leave window. Other times show an estimate
+        until you press Check live now.</>} Tram times come from TfGM's timetable ({status.timetable?.from} to {status.timetable?.to}): the wait is half the gap between
         suitable trams, and you get off at whichever stop is quickest to walk from. Costs: fuel at your mpg plus the Metrolink contactless daily cap, or parking if you drive.
       </p>
 
@@ -78,14 +104,26 @@ export default function App() {
   );
 }
 
+// Live check from this browser: skips routes checked in the last few minutes, then keeps the new readings.
+async function checkLocal(setNote) {
+  const d = store.localData(), since = Date.now() - 5 * 60000;
+  const fresh = new Set(d.readings.filter((r) => Date.parse(r.taken_at) >= since && !r.flags.includes("e")).map((r) => r.route_id));
+  const todo = d.routes.filter((r) => r.active && !fresh.has(r.id));
+  if (!d.routes.some((r) => r.active)) return setNote("Only routes with live checks on are checked. Turn one on in Edit.");
+  if (!todo.length) return setNote("Checked in the last 5 minutes");
+  const r = await post("/api/check", { profile: d.profile, routes: todo });
+  store.addReadings(r.rows || []);
+  if (r.note) setNote(r.note);
+}
+
 function Header({ email, onSettings }) {
   return (
     <div className="spread" style={{ marginBottom: 6 }}>
       <h1>Commute Planner</h1>
-      {email && (
+      {onSettings && (
         <div className="row small">
           <button className="link" onClick={onSettings}>Settings</button>
-          <form action="/auth/signout" method="post"><button className="link" title={email}>Sign out</button></form>
+          {email && <form action="/auth/signout" method="post"><button className="link" title={email}>Sign out</button></form>}
         </div>
       )}
     </div>
@@ -123,6 +161,7 @@ function DestGroup({ group, onEdit }) {
 
 function RouteCard({ item, tags, max, onEdit }) {
   const { route, journey: j, live, takenAt, name } = item;
+  const local = useContext(Local);
   const [open, setOpen] = useState(false);
   const at = new Date(takenAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
   const t = j?.tram && j.tram.alight ? j.tram : null;
@@ -134,7 +173,7 @@ function RouteCard({ item, tags, max, onEdit }) {
           <span className="name">{route.mode === "drive" ? "Drive all the way" : `Park at ${name}`}</span>
           {tags.map(([c, l]) => <span key={l} className={`tag ${c}`}>{l}</span>)}
           <div className="muted small">
-            Leave {hhmm(route.leave_from)}–{hhmm(route.leave_to)} · {daysText(route.days)} · {route.active ? "automatic" : "paused"}
+            Leave {hhmm(route.leave_from)}–{hhmm(route.leave_to)} · {daysText(route.days)} · {route.active ? (local ? "live checks on" : "automatic") : "paused"}
           </div>
         </div>
         <div className="total">{j?.totalMins ?? "–"}<small> min</small></div>
@@ -171,8 +210,13 @@ function RouteCard({ item, tags, max, onEdit }) {
 }
 
 function Details({ route, journey }) {
+  const local = useContext(Local);
   const [h, setH] = useState(null);
-  useEffect(() => { api(`/api/history?route=${route.id}`).then(setH).catch((e) => setH({ error: e.message })); }, [route.id]);
+  useEffect(() => {
+    const req = local ? post("/api/history", { route, readings: store.localData().readings.filter((r) => r.route_id === route.id) })
+      : api(`/api/history?route=${route.id}`);
+    req.then(setH).catch((e) => setH({ error: e.message }));
+  }, [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = journey?.tram?.departures ? journey.tram : null;
   return (
     <div style={{ borderTop: "1px solid var(--line)", marginTop: 8, paddingTop: 8 }}>
@@ -190,7 +234,8 @@ function Details({ route, journey }) {
       )}
       <div className="muted small" style={{ margin: "10px 0 4px" }}>Best time to leave</div>
       {!h ? <p className="muted small">Loading…</p> : h.error ? <p className="err small">{h.error}</p> : !h.slots.length ? (
-        <p className="muted small">Builds up from the automatic live checks in your leave window. Check back after the first morning.</p>
+        <p className="muted small">{local ? "Builds up from your live checks in this browser during your leave window."
+          : "Builds up from the automatic live checks in your leave window. Check back after the first morning."}</p>
       ) : (
         <table>
           <thead><tr><th>Leave</th><th>Typical</th><th>Arrive</th><th>Mornings</th></tr></thead>
@@ -261,15 +306,18 @@ function HomeModal({ profile, onClose, onSaved }) {
   const [mpg, setMpg] = useState(profile?.mpg ?? 30);
   const [err, setErr] = useState(null);
   const first = profile?.home_lat == null;
+  const local = useContext(Local);
   async function save() {
+    const values = { home_label: pick.label, home_lat: pick.lat, home_lon: pick.lon, mpg: Number(mpg) || 30 };
+    if (local) { store.saveProfile(values); return onSaved(); }
     const sb = supabaseBrowser();
     const { data: { user } } = await sb.auth.getUser();
-    const { error } = await sb.from("profiles").update({ home_label: pick.label, home_lat: pick.lat, home_lon: pick.lon, mpg: Number(mpg) || 30 }).eq("user_id", user.id);
+    const { error } = await sb.from("profiles").update(values).eq("user_id", user.id);
     if (error) setErr(error.message); else onSaved();
   }
   return (
     <Modal title={first ? "Where do you start from?" : "Settings"} onClose={first ? null : onClose}>
-      {first && <p className="muted small">Your home address is used to work out drive times. It's only visible to you.</p>}
+      {first && <p className="muted small">Your home address is used to work out drive times. {local ? "It's saved in this browser only." : "It's only visible to you."}</p>}
       {pick ? (
         <div className="card spread"><span>{pick.label}</span><button className="link" onClick={() => setPick(null)}>Change</button></div>
       ) : <AddressSearch label="Home address or postcode" placeholder="e.g. M2 5PD" onPick={setPick} autoFocus />}
@@ -301,15 +349,16 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
   const [chosen, setChosen] = useState([]);
   const [showAll, setShowAll] = useState(false);
   const [state, setState] = useState({ busy: false, error: null });
+  const local = useContext(Local);
   const slots = Math.max(0, status.maxRoutes - activeCount);
   const optKey = (o) => o.stop_id || "drive";
 
   async function generate() {
     setState({ busy: true, error: null });
     try {
-      const r = await api("/api/suggest", { method: "POST", body: JSON.stringify({ dest, leaveFrom: from, days, parkingCost: Number(parking) || 0 }) });
+      const r = await post("/api/suggest", { dest, leaveFrom: from, days, parkingCost: Number(parking) || 0, ...(local && { profile: status.profile }) });
       setOpts(r.options);
-      setChosen(r.options.filter((o) => o.totalMins != null && !o.parkingFull).slice(0, Math.max(1, slots)).map(optKey));
+      setChosen(r.options.filter((o) => o.totalMins != null && !o.parkingFull).slice(0, Math.max(1, Math.min(slots, 2))).map(optKey));
       setState({ busy: false, error: null });
     } catch (e) { setState({ busy: false, error: e.message }); }
   }
@@ -321,6 +370,10 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
       parking_cost: o.kind === "drive" ? Number(parking) || 0 : 0,
       leave_from: from, leave_to: to, days, active: i < slots,
     }));
+    if (local) {
+      try { store.addRoutes(rows, status.maxRoutes); return onSaved(); }
+      catch (e) { return setState({ busy: false, error: friendly(e, local) }); }
+    }
     const { error } = await supabaseBrowser().from("routes").insert(rows);
     if (error) setState({ busy: false, error: friendly(error) }); else onSaved();
   }
@@ -350,7 +403,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
       {opts && (
         <>
           <p className="muted small" style={{ marginTop: 14 }}>
-            Estimated for leaving at {from} (no live traffic yet). Pick the routes to track: {slots ? `${slots} can be checked automatically on your plan` : "you're at your plan's limit, so new routes start paused"}.
+            Estimated for leaving at {from} (no live traffic yet). Pick the routes to track: {slots ? `${slots} can be checked ${local ? "live" : "automatically on your plan"}` : "you're at the limit, so new routes start paused"}.
           </p>
           {shown.map((o) => {
             const k = optKey(o), on = chosen.includes(k);
@@ -368,7 +421,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
             );
           })}
           {!showAll && opts.length > 6 && <button className="link small" onClick={() => setShowAll(true)}>Show all {opts.length} options</button>}
-          {chosen.length > slots && <p className="warn-text">{chosen.length - slots} will be saved paused (your plan checks {status.maxRoutes} automatically).</p>}
+          {chosen.length > slots && <p className="warn-text">{chosen.length - slots} will be saved paused ({local ? `live checks cover ${status.maxRoutes} routes` : `your plan checks ${status.maxRoutes} automatically`}).</p>}
           {state.error && <p className="err small">{state.error}</p>}
           <div className="row" style={{ marginTop: 14 }}>
             <button className="primary" disabled={!chosen.length || state.busy} onClick={save}>Save {chosen.length} route{chosen.length === 1 ? "" : "s"}</button>
@@ -387,13 +440,19 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
   const [parking, setParking] = useState(String(route.parking_cost ?? 0));
   const [active, setActive] = useState(route.active);
   const [err, setErr] = useState(null);
-  const sb = useMemo(() => supabaseBrowser(), []);
+  const local = useContext(Local);
+  const sb = useMemo(() => (local ? null : supabaseBrowser()), [local]);
   async function save() {
-    const { error } = await sb.from("routes").update({ leave_from: from, leave_to: to, days, parking_cost: Number(parking) || 0, active }).eq("id", route.id);
+    const patch = { leave_from: from, leave_to: to, days, parking_cost: Number(parking) || 0, active };
+    if (local) {
+      try { store.updateRoute(route.id, patch, max); return onSaved(); } catch (e) { return setErr(friendly(e, local)); }
+    }
+    const { error } = await sb.from("routes").update(patch).eq("id", route.id);
     if (error) setErr(friendly(error)); else onSaved();
   }
   async function remove() {
     if (!window.confirm("Delete this route and its history?")) return;
+    if (local) { store.deleteRoute(route.id); return onSaved(); }
     const { error } = await sb.from("routes").delete().eq("id", route.id);
     if (error) setErr(error.message); else onSaved();
   }
@@ -407,7 +466,7 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
       <DayPicker days={days} setDays={setDays} />
       {route.mode === "drive" && (<><label htmlFor="epark">Parking cost (£ a day)</label><input id="epark" type="number" min="0" step="0.5" value={parking} onChange={(e) => setParking(e.target.value)} style={{ maxWidth: 120 }} /></>)}
       <label className="row" style={{ color: "var(--ink)", marginTop: 14 }}>
-        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Check automatically ({route.active ? activeCount : activeCount + 1} of {max})
+        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {local ? "Include in live checks" : "Check automatically"} ({route.active ? activeCount : activeCount + 1} of {max})
       </label>
       {err && <p className="err small">{err}</p>}
       <div className="spread" style={{ marginTop: 14 }}>

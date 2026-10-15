@@ -1,6 +1,7 @@
 // Background job (Vercel Cron, every 5 minutes): live TomTom check for every active route whose
 // leave window is open right now, saved as a reading. Routes sharing a home and target share one request.
 import { supabaseAdmin } from "@/lib/supabase/admin.js";
+import { HAS_DB } from "@/lib/supabase/env.js";
 import { isDue, slotFor, liveJourneys, readingRow, hasHome } from "@/lib/server/core.js";
 
 export const maxDuration = 300;
@@ -10,6 +11,7 @@ export async function GET(request) {
   if (process.env.CRON_SECRET && request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return Response.json({ error: "unauthorised" }, { status: 401 });
   }
+  if (!HAS_DB) return Response.json({ skipped: "No database: background checks are off" });
   const key = process.env.TOMTOM_API_KEY;
   if (!key) return Response.json({ error: "TOMTOM_API_KEY is not set" }, { status: 500 });
   const db = supabaseAdmin();

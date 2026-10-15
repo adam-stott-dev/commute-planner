@@ -26,6 +26,14 @@ scripts/build_timetable.py   rebuilds lib/engine/timetable-data.js from TfGM's G
 tests/               `npm test` (plain Node)
 ```
 
+## No-database mode (TomTom only)
+
+Leave the Supabase variables unset and the app runs with just `TOMTOM_API_KEY`: no sign-in, and each browser keeps
+its own home, routes and live checks in local storage. Live checks run when you press "Check live now"; the background
+job, plans and history across devices need Supabase. Setting the Supabase variables (and redeploying) switches the
+accounts version back on. Note that in this mode the address search and live check endpoints are open to anyone with
+the URL, so keep the URL private or watch TomTom usage.
+
 ## Setup
 
 1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql` in the SQL editor.

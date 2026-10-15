@@ -57,3 +57,26 @@ test("history finds the best slot in the window", () => {
   assert.equal(h.best, "07:15");
   assert.ok(!h.slots.some((s) => s.slot === "08:30"));
 });
+
+test("no-database mode only accepts sensible data from the browser", () => {
+  assert.equal(C.cleanProfile({ home_lat: 51.5, home_lon: -0.1 }).home_lat, null); // London: outside the area
+  assert.equal(C.cleanProfile({ home_lat: "", home_lon: "" }).home_lat, null);
+  const p = C.cleanProfile({ home_label: "Home", home_lat: home.lat, home_lon: home.lon, mpg: 45, plan: "premium" });
+  assert.deepEqual([p.home_lat, p.mpg, p.plan], [home.lat, 45, "free"]);
+  const ok = { id: "a", dest_label: "Work", dest_lat: work.lat, dest_lon: work.lon, mode: "park_ride", stop_id: "whitefield", leave_from: "07:00", leave_to: "08:00", days: [1, 2], active: true };
+  const routes = C.cleanRoutes([ok, { ...ok, id: "b", stop_id: "nowhere" }, { ...ok, id: "c", days: [9] }, { ...ok, id: "d", mode: "drive", stop_id: "x" }]);
+  assert.deepEqual(routes.map((r) => r.id), ["a", "d"]);
+  assert.equal(routes[1].stop_id, null);
+  assert.equal(C.cleanRoutes(Array.from({ length: 50 }, (_, i) => ({ ...ok, id: `r${i}` }))).length, C.LOCAL_MAX_ROUTES);
+});
+
+test("dashboard uses a recent live reading, otherwise an estimate", () => {
+  const profile = { home_lat: home.lat, home_lon: home.lon, mpg: 30 };
+  const route = { id: "a", mode: "park_ride", stop_id: "whitefield", dest_lat: work.lat, dest_lon: work.lon };
+  const now = londonDate("2026-10-16", 450);
+  const live = { route_id: "a", taken_at: now.toISOString(), flags: "", detail: { totalMins: 42 } };
+  assert.equal(C.dashboard({ routes: [route], profile, recent: [live], now })[0].journey.totalMins, 42);
+  const est = C.dashboard({ routes: [route], profile, recent: [{ ...live, flags: "e" }], now })[0];
+  assert.equal(est.live, false);
+  assert.equal(est.journey.estimated, true);
+});
