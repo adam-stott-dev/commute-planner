@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { suggest, londonDate, routeJourney } from "../lib/engine/journey.js";
-import { fare, stopIndex, tramLeg } from "../lib/engine/tram.js";
+import { fare, stopIndex, tramLeg, timetableInfo } from "../lib/engine/tram.js";
 import * as C from "../lib/server/core.js";
 
 const home = { lat: 53.610138, lon: -2.287132 }, work = { lat: 53.477953, lon: -2.25642 };
@@ -28,7 +28,10 @@ test("tram leg picks the stop with the lowest wait + tram + walk", () => {
 });
 
 test("dates beyond the timetable borrow the same weekday", () => {
-  const t = tramLeg("Whitefield", work, "2026-12-04", 5, 470);
+  // The first Friday at least a week after the data ends (the timetable is rebuilt weekly, so no fixed date).
+  const d = new Date(`${timetableInfo.to}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 7 + ((5 - d.getUTCDay() + 7) % 7));
+  const t = tramLeg("Whitefield", work, d.toISOString().slice(0, 10), 5, 470);
   assert.equal(t.borrowed, true);
 });
 

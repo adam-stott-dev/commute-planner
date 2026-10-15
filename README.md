@@ -58,5 +58,10 @@ pay-as-you-go credit. Address searches and "Check live now" also count; "Check l
 ## Timetable
 
 `lib/engine/timetable-data.js` covers a fixed date range; after it ends, the same weekday from the data is used and
-the app says so. To refresh: download https://odata.tfgm.com/opendata/downloads/TfGMgtfsnew.zip, run
+the app says so.
+
+The **Refresh tram timetable** GitHub Action (`.github/workflows/refresh-timetable.yml`) rebuilds it every Monday from
+https://odata.tfgm.com/opendata/downloads/TfGMgtfsnew.zip, six weeks ahead. It runs `npm test` and checks the data
+covers the next four weeks with a normal service, then pushes to main (Vercel redeploys). If anything fails it commits
+nothing and GitHub emails you. Run it by hand from the Actions tab ("Run workflow"). To do it locally instead:
 `python3 scripts/build_timetable.py TfGMgtfsnew.zip [last-date]`, commit and push.
