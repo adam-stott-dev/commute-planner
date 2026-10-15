@@ -1,0 +1,54 @@
+# Commute Planner
+
+Find the quickest way into work across Greater Manchester: drive to a Metrolink park and ride and take the tram,
+or drive all the way, ranked on live traffic, tram timetables and cost.
+
+- **Sign in** with an email magic link (Supabase Auth).
+- **First run:** enter your home address, then a destination. The app suggests every park and ride option plus
+  driving, using estimated drive times and TfGM's tram timetable; pick the ones to track, your leave window and days.
+- **Automatic checks:** a background job (Vercel Cron, every 5 minutes) gets a live TomTom traffic time for each
+  active route while its leave window is open, and saves it. Routes from nearby homes to the same place share requests.
+- **Plans:** free = 2 automatic routes, premium = 10 (not sold yet). Limits are enforced in the database.
+
+## Stack
+
+Next.js (App Router, JavaScript) on Vercel · Supabase (Postgres + Auth, row level security) · TomTom Routing + Search ·
+TfGM GTFS timetable (Open Government Licence).
+
+```
+app/                 pages, API routes (app/api/*) and the cron job (app/api/cron/collect)
+app/components/App.jsx   the signed-in app (dashboard, onboarding, add/edit route)
+lib/engine/          journey maths: tram legs, fares, drive estimates, TomTom (no framework code)
+lib/server/core.js   shared server logic (due checks, readings, history)
+lib/supabase/        Supabase clients (browser, server, service role)
+supabase/migrations/ database schema, policies and plan limits
+scripts/build_timetable.py   rebuilds lib/engine/timetable-data.js from TfGM's GTFS zip
+tests/               `npm test` (plain Node)
+```
+
+## Setup
+
+1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql` in the SQL editor.
+   - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/auth/confirm` to redirect URLs.
+   - Auth → Email templates → Magic link: change the link to
+     `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` so links work when opened in a different
+     browser or the phone's mail app.
+   - Supabase's built-in email sender is rate-limited (a few emails an hour). Before inviting users, add custom SMTP
+     (e.g. Resend's free tier) under Auth → SMTP.
+2. **Vercel:** import the GitHub repo. Add environment variables (the Vercel Supabase integration adds the first three):
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TOMTOM_API_KEY`,
+   and optionally `CRON_SECRET` (Vercel Cron sends it automatically).
+3. Deploy. Cron needs a Pro plan for every-5-minute schedules.
+
+## TomTom usage
+
+The free tier is 20,000 routing requests a month. One automatic route with a 1-hour window on weekdays uses about
+13 checks a day, about 280 a month, so the free tier covers roughly 70 routes (about 35 free users) before needing
+pay-as-you-go credit. Address searches and "Check live now" also count; "Check live now" is limited to once every
+5 minutes per route.
+
+## Timetable
+
+`lib/engine/timetable-data.js` covers a fixed date range; after it ends, the same weekday from the data is used and
+the app says so. To refresh: download https://odata.tfgm.com/opendata/downloads/TfGMgtfsnew.zip, run
+`python3 scripts/build_timetable.py TfGMgtfsnew.zip [last-date]`, commit and push.

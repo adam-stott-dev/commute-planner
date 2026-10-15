@@ -1,0 +1,59 @@
+// Run with: npm test  (plain Node, no network: TomTom is faked)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { suggest, londonDate, routeJourney } from "../lib/engine/journey.js";
+import { fare, stopIndex, tramLeg } from "../lib/engine/tram.js";
+import * as C from "../lib/server/core.js";
+
+const home = { lat: 53.610138, lon: -2.287132 }, work = { lat: 53.477953, lon: -2.25642 };
+
+test("fares use the cheapest zone combination", () => {
+  assert.equal(fare(stopIndex("Whitefield"), stopIndex("Deansgate-Castlefield")).zones, "1-3");
+  assert.equal(fare(stopIndex("Radcliffe"), stopIndex("Victoria")).price, 7.1);
+  assert.equal(fare(stopIndex("Parkway"), stopIndex("Piccadilly")).zones, "1-2");
+});
+
+test("suggestions rank every park and ride plus driving", () => {
+  const s = suggest({ home, dest: work, now: londonDate("2026-10-16", 450), parkingCost: 9 });
+  assert.equal(s.length, 18);
+  assert.ok(s[0].score <= s[1].score);
+  assert.ok(s.some((o) => o.kind === "drive" && o.cost.parking === 9));
+});
+
+test("tram leg picks the stop with the lowest wait + tram + walk", () => {
+  const t = tramLeg("Whitefield", work, "2026-10-16", 5, 470);
+  assert.equal(t.mode, "tram");
+  assert.equal(t.alight, "Deansgate-Castlefield");
+  assert.ok(t.departures.length > 0);
+});
+
+test("dates beyond the timetable borrow the same weekday", () => {
+  const t = tramLeg("Whitefield", work, "2026-12-04", 5, 470);
+  assert.equal(t.borrowed, true);
+});
+
+test("routes are due only inside their window and days", () => {
+  const r = { active: true, days: [1, 2, 3, 4, 5], leave_from: "07:00:00", leave_to: "08:00:00" };
+  assert.equal(C.isDue(r, londonDate("2026-10-16", 7 * 60 + 30)), true);
+  assert.equal(C.isDue(r, londonDate("2026-10-16", 8 * 60 + 10)), false);
+  assert.equal(C.isDue(r, londonDate("2026-10-17", 7 * 60 + 30)), false);
+  assert.equal(C.isDue({ ...r, active: false }, londonDate("2026-10-16", 7 * 60 + 30)), false);
+});
+
+test("routes to the same place from the same home share one TomTom request", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return { ok: true, status: 200, json: async () => ({ routes: [{ summary: { travelTimeInSeconds: 1200, trafficDelayInSeconds: 60, lengthInMeters: 12000 } }] }) }; };
+  const profile = { home_lat: home.lat, home_lon: home.lon, mpg: 30 };
+  const route = { id: "a", mode: "park_ride", stop_id: "whitefield", dest_lat: work.lat, dest_lon: work.lon };
+  const js = await C.liveJourneys([{ route, profile }, { route: { ...route, id: "b" }, profile }], londonDate("2026-10-16", 450), "k");
+  assert.equal(calls, 1);
+  assert.equal(js[0].totalMins, js[1].totalMins);
+});
+
+test("history finds the best slot in the window", () => {
+  const route = { leave_from: "07:00:00", leave_to: "08:00:00" };
+  const readings = [["07:00", 60], ["07:30", 70], ["07:30", 72], ["08:30", 40], ["07:15", 55]].map(([slot, t]) => ({ local_date: "2026-10-16", slot, total_mins: t, flags: "" }));
+  const h = C.history(readings, route);
+  assert.equal(h.best, "07:15");
+  assert.ok(!h.slots.some((s) => s.slot === "08:30"));
+});

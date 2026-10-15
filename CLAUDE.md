@@ -1,0 +1,34 @@
+# Commuter: notes for Claude
+
+Multi-user commute planner for Greater Manchester (working name; shortlisted brands with .com/.uk/.co.uk free on
+15 Oct 2026: CommuteLark, CommuteRobin, CommuteWren, CommuteFinch, CommuteMaven, CommuteCrest). See README.md for setup.
+
+## Working agreements
+- Owner: Adam. Prefers direct, frank assessments; keep running costs at or near zero.
+- Never handle secrets (TomTom key, Supabase keys, CRON_SECRET): Adam adds them in Vercel/Supabase himself.
+- Deploy to a Vercel preview first and check it before production.
+- `npm test` runs plain-Node tests (no network). Keep `lib/engine` and `lib/server/core.js` free of Next.js imports so they stay testable.
+
+## Product decisions
+- Supabase Auth, email magic link only. Greater Manchester only (Metrolink timetable coverage).
+- First run: home address → add route (destination, leave window, days, parking cost) → app suggests every park and ride
+  option plus driving, ranked on estimates → user picks routes to track.
+- Plans: free = 2 automatic routes, premium = 10 (planned £1.99/month; billing NOT built yet). Limit enforced by a
+  Postgres trigger; users cannot change their own plan.
+- Ranking: total minutes + daily cost at £30/hour (`COSTS.valueOfTimePerHour`). Tags: Best, Fastest, Cheapest.
+- Tram leg: direct trams only; alight at the stop with the lowest wait + tram + walk to the destination. Fares use the
+  TfGM zone map (`FARES` in lib/engine/config.js, checked 15 Oct 2026).
+- TomTom: stick with TomTom. Free tier = 20,000 routing requests/month (≈35 free users at 2 routes, 1-hour windows).
+  Use a separate key from Adam's personal site (commute-steel.vercel.app), which uses ~15k/month on its own.
+
+## Status (15 Oct 2026)
+- Built and tested locally: schema (RLS/limits on local Postgres), engine + core tests, full onboarding flow in a
+  browser harness. NOT yet run: real `next build`, real Supabase, real TomTom.
+- Next: create Supabase project + run supabase/migrations/0001_init.sql, set magic-link template and redirect URLs,
+  connect this repo to a new Vercel project, add env vars, deploy preview, fix build issues.
+- Timetable data (lib/engine/timetable-data.js) runs to 2026-11-01; rebuild with scripts/build_timetable.py from a
+  fresh TfGM GTFS zip.
+
+## Related
+- Personal single-user site: commute-steel.vercel.app (Vercel project `commute`), not in this repo. Its journeys end at
+  St Peter's Square or Market Street with no walk; it has a 5-minute weekday morning job storing readings in Vercel Blob.
