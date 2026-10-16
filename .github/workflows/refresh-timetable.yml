@@ -1,0 +1,66 @@
+# Rebuilds the Metrolink timetable from TfGM's GTFS feed every Monday and pushes it to main (Vercel redeploys).
+# If the download, the build or the tests fail, nothing is committed and GitHub emails the repo owner.
+# GitHub turns off schedules in public repos after 60 days without activity; the weekly commit and the
+# re-enable step at the end keep this one on either way.
+name: Refresh tram timetable
+
+on:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write # lets the last step keep this schedule switched on
+
+concurrency: refresh-timetable
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download TfGM GTFS
+        run: curl -fsSL --retry 3 --retry-delay 30 -o "$RUNNER_TEMP/gtfs.zip" https://odata.tfgm.com/opendata/downloads/TfGMgtfsnew.zip
+
+      - name: Rebuild timetable (six weeks ahead)
+        run: python3 scripts/build_timetable.py "$RUNNER_TEMP/gtfs.zip" "$(date -u -d '+42 days' +%F)"
+
+      - name: Check the new timetable
+        run: |
+          npm test
+          node --input-type=module -e '
+            import TT from "./lib/engine/timetable-data.js";
+            const today = new Date().toISOString().slice(0, 10);
+            const ahead = new Date(Date.now() + 28 * 864e5).toISOString().slice(0, 10);
+            const fail = (m) => { console.error(m); process.exit(1); };
+            if (TT.stops.length < 90) fail(`Only ${TT.stops.length} stops`);
+            if (!(today in TT.days) || !(ahead in TT.days)) fail(`Covers ${TT.from} to ${TT.to}, not today to ${ahead}`);
+            // Under 100 trams in a day means a bad feed (Christmas Day has no service, so it is allowed).
+            const empty = Object.entries(TT.days).filter(([d, i]) => TT.dayTrips[i].length < 200 && !d.endsWith("-12-25")).map(([d]) => d);
+            if (empty.length) fail(`Hardly any trams on ${empty.join(", ")} (closures or a bad feed?)`);
+            console.log(`OK: ${TT.stops.length} stops, ${TT.patterns.length} patterns, ${TT.from} to ${TT.to}`);
+          '
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lib/engine/timetable-data.js
+          git diff --cached --quiet && { echo "No change"; exit 0; }
+          git commit -m "Refresh tram timetable from TfGM GTFS"
+          git push
+
+      - name: Keep this schedule switched on
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/refresh-timetable.yml/enable"

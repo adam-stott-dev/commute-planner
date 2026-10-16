@@ -26,8 +26,10 @@ Multi-user commute planner for Greater Manchester (working name; shortlisted bra
   browser harness. NOT yet run: real `next build`, real Supabase, real TomTom.
 - Next: create Supabase project + run supabase/migrations/0001_init.sql, set magic-link template and redirect URLs,
   connect this repo to a new Vercel project, add env vars, deploy preview, fix build issues.
-- Timetable data (lib/engine/timetable-data.js) runs to 2026-11-01; rebuild with scripts/build_timetable.py from a
-  fresh TfGM GTFS zip.
+- Timetable data (lib/engine/timetable-data.js) is rebuilt every Monday by the "Refresh tram timetable" GitHub Action
+  (pushes to main after tests). Manual rebuild: scripts/build_timetable.py with a fresh TfGM GTFS zip.
+- Live tram times: not possible for now. TfGM closed its developer portal (Oct 2026); existing API keys still work but
+  no new ones are issued, and Adam has none. Closed PR #3 holds a working implementation (TFGM_API_KEY) if that changes.
 
 ## Related
 - Personal single-user site: commute-steel.vercel.app (Vercel project `commute`), not in this repo. Its journeys end at
