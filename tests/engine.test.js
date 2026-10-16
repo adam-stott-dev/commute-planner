@@ -53,6 +53,19 @@ test("routes to the same place from the same home share one TomTom request", asy
   assert.equal(js[0].totalMins, js[1].totalMins);
 });
 
+test("a TomTom answer under a minute old is reused, then refreshed", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return { ok: true, status: 200, json: async () => ({ routes: [{ summary: { travelTimeInSeconds: 900, trafficDelayInSeconds: 0, lengthInMeters: 9000 } }] }) }; };
+  const profile = { home_lat: home.lat + 0.01, home_lon: home.lon, mpg: 30 };
+  const items = [{ route: { id: "c", mode: "drive", dest_lat: work.lat, dest_lon: work.lon, parking_cost: 9 }, profile }];
+  const t0 = londonDate("2026-10-19", 450);
+  await C.liveJourneys(items, t0, "k");
+  await C.liveJourneys(items, new Date(t0.getTime() + 30000), "k");
+  assert.equal(calls, 1);
+  await C.liveJourneys(items, new Date(t0.getTime() + 60000), "k");
+  assert.equal(calls, 2);
+});
+
 test("history finds the best slot in the window", () => {
   const route = { leave_from: "07:00:00", leave_to: "08:00:00" };
   const readings = [["07:00", 60], ["07:30", 70], ["07:30", 72], ["08:30", 40], ["07:15", 55]].map(([slot, t]) => ({ local_date: "2026-10-16", slot, total_mins: t, flags: "" }));

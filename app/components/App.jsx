@@ -1,10 +1,15 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser.js";
 import * as store from "@/lib/local-store.js";
+import { EXTRAS } from "@/lib/engine/config.js";
 
 // True in no-database mode: no sign-in, and this browser keeps the data (lib/local-store.js).
 const Local = createContext(false);
+// When the page last refreshed live times, and whether that's recent enough to call them live.
+const Freshness = createContext({ fresh: false, refreshedAt: 0 });
+const REFRESH_MS = EXTRAS.liveRefreshSecs * 1000;
+const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -36,42 +41,84 @@ function Dashboard() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null); // "home" | "add" | { edit: route }
-  const [checking, setChecking] = useState(false);
-  const [note, setNote] = useState(null);
+  const [refreshedAt, setRefreshedAt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [, setTick] = useState(0);
+  const statusRef = useRef(null), busy = useRef(false), lastStart = useRef(0);
 
   const load = useCallback(async () => {
-    try {
-      if (local) {
-        const d = store.localData();
-        setStatus(await post("/api/status", { profile: d.profile, routes: d.routes, recent: d.readings.slice(-200) }));
-      } else setStatus(await api("/api/status"));
-      setError(null);
-    } catch (e) { setError(e.message); }
+    const s = local ? await post("/api/status", (({ profile, routes, readings }) => ({ profile, routes, recent: readings.slice(-200) }))(store.localData()))
+      : await api("/api/status");
+    statusRef.current = s; setStatus(s);
+    return s;
   }, [local]);
-  useEffect(() => { load(); }, [load]);
+
+  // Live times: checks the routes that have live checks on, then reloads the dashboard. If anything fails (most
+  // often no connection) the page keeps showing the last refresh, which is also kept in this browser for next time.
+  const refresh = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true; lastStart.current = Date.now(); setRefreshing(true);
+    try {
+      if (!navigator.onLine) throw new Error("offline");
+      let s = await load(); // also brings estimates up to date for leaving now
+      if (s.profile?.home_lat != null && s.routes.some((r) => r.route.active)) {
+        if (local) await checkLocal();
+        else await api("/api/check", { method: "POST" });
+        s = await load();
+      }
+      const at = Date.now();
+      setRefreshedAt(at); setOffline(false); setError(null);
+      store.keepRefresh(s, at, local);
+    } catch (e) {
+      setOffline(!navigator.onLine);
+      if (!statusRef.current) setError(navigator.onLine ? e.message : "You're offline. Times will load when you reconnect.");
+    } finally { busy.current = false; setRefreshing(false); }
+  }, [local, load]);
+
+  // Show the last refresh straight away, refresh on load, then every minute while the page is in front of you.
+  useEffect(() => {
+    const last = store.lastRefresh(local);
+    if (last) { statusRef.current = last.status; setStatus(last.status); setRefreshedAt(last.at); }
+    let timer, alive = true;
+    const inFocus = () => document.visibilityState === "visible" && document.hasFocus();
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!alive || !inFocus()) return;
+      timer = setTimeout(async () => { await refresh(); schedule(); }, Math.max(0, lastStart.current + REFRESH_MS - Date.now()));
+    };
+    const pause = () => clearTimeout(timer);
+    const reconnect = async () => { await refresh(); schedule(); };
+    const disconnect = () => setOffline(true);
+    refresh().then(schedule);
+    const ticker = setInterval(() => setTick((n) => n + 1), 5000);
+    window.addEventListener("focus", schedule); window.addEventListener("blur", pause);
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("online", reconnect); window.addEventListener("offline", disconnect);
+    return () => {
+      alive = false; clearTimeout(timer); clearInterval(ticker);
+      window.removeEventListener("focus", schedule); window.removeEventListener("blur", pause);
+      document.removeEventListener("visibilitychange", schedule); window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", disconnect);
+    };
+  }, [local, refresh]);
   useEffect(() => {
     if (!status || modal) return;
     if (status.profile?.home_lat == null) setModal("home");
     else if (!status.routes.length) setModal("add");
   }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function checkNow() {
-    setChecking(true); setNote(null);
-    try {
-      if (local) await checkLocal(setNote);
-      else { const r = await api("/api/check", { method: "POST" }); if (r.note) setNote(r.note); }
-      await load();
-    } catch (e) { setNote(e.message); }
-    setChecking(false);
-  }
-
-  if (error) return <><Header /><div className="card empty"><p className="err">{error}</p><button onClick={load}>Try again</button></div></>;
+  if (error && !status) return <><Header /><div className="card empty"><p className="err">{error}</p><button onClick={refresh}>Try again</button></div></>;
   if (!status) return <><Header /><p className="muted">Loading…</p></>;
   const activeCount = status.routes.filter((r) => r.route.active).length;
   const groups = groupByDest(status.routes);
+  // Live while refreshed in the last minute (or a refresh is under way and the last one was close to that).
+  const age = Date.now() - refreshedAt;
+  const fresh = !offline && refreshedAt > 0 && (age <= REFRESH_MS || (refreshing && age <= 2 * REFRESH_MS));
+  const saved = () => { setModal(null); refresh(); };
 
   return (
-    <>
+    <Freshness.Provider value={{ fresh, refreshedAt }}>
       <Header email={status.email} onSettings={() => setModal("home")} />
       <div className="page-head">
         <div>
@@ -79,11 +126,10 @@ function Dashboard() {
           {status.profile?.home_label && <p className="sub">From {status.profile.home_label}</p>}
         </div>
         <div className="row">
-          <button onClick={checkNow} disabled={checking || !status.routes.length}>{checking ? "Checking…" : "Check live now"}</button>
           <button className="primary" onClick={() => setModal("add")}>Add route</button>
         </div>
       </div>
-      {note && <p className="notice">{note}</p>}
+      {offline && refreshedAt > 0 && <p className="notice">You're offline, so these are the times from the last refresh at {clock(refreshedAt)}.</p>}
       {groups.map((g) => <DestGroup key={g.key} group={g} onEdit={(route) => setModal({ edit: route })} />)}
       {!status.routes.length && (
         <div className="card empty">
@@ -97,8 +143,9 @@ function Dashboard() {
         <summary>How times and costs are worked out</summary>
         <p>
           {activeCount} of {status.maxRoutes} routes {local ? "are included in live checks" : "are checked automatically"}.{" "}
-          {local ? "Times show an estimate until you press Check live now." : <>Routes marked automatic get a live TomTom traffic check every {status.checkEveryMins} minutes inside their leave window. Other times show an estimate
-          until you press Check live now.</>}
+          {local ? <>Live traffic times load when you open this page and refresh every minute while it's in front of you. Routes
+          with live checks off show an estimate.</> : <>Routes marked automatic get a live TomTom traffic check every {status.checkEveryMins} minutes inside their leave window,
+          and every minute while this page is open and in front of you. Other routes show an estimate.</>}
         </p>
         <p>
           Tram times come from TfGM's timetable ({status.timetable?.from} to {status.timetable?.to}). The wait is half the gap between
@@ -106,29 +153,28 @@ function Dashboard() {
         </p>
         {local && (
           <p>
-            Your home and routes are saved in this browser only. Live checks run when you press Check live now; automatic
+            Your home and routes are saved in this browser only. Live checks run while this page is open; automatic
             background checks and sign-in on other devices will come with accounts.
           </p>
         )}
       </details>
 
-      {modal === "home" && <HomeModal profile={status.profile} onClose={() => setModal(status.profile?.home_lat == null ? "home" : null)} onSaved={async () => { setModal(null); await load(); }} />}
-      {modal === "add" && <AddRouteModal status={status} activeCount={activeCount} onClose={() => setModal(null)} onSaved={async () => { setModal(null); await load(); }} />}
-      {modal?.edit && <EditRouteModal route={modal.edit} activeCount={activeCount} max={status.maxRoutes} onClose={() => setModal(null)} onSaved={async () => { setModal(null); await load(); }} />}
-    </>
+      {modal === "home" && <HomeModal profile={status.profile} onClose={() => setModal(status.profile?.home_lat == null ? "home" : null)} onSaved={saved} />}
+      {modal === "add" && <AddRouteModal status={status} activeCount={activeCount} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal?.edit && <EditRouteModal route={modal.edit} activeCount={activeCount} max={status.maxRoutes} onClose={() => setModal(null)} onSaved={saved} />}
+    </Freshness.Provider>
   );
 }
 
-// Live check from this browser: skips routes checked in the last few minutes, then keeps the new readings.
-async function checkLocal(setNote) {
-  const d = store.localData(), since = Date.now() - 5 * 60000;
+// Live check from this browser: skips routes checked in the last minute (another tab may have just done it),
+// then keeps the new readings.
+async function checkLocal() {
+  const d = store.localData(), since = Date.now() - EXTRAS.liveReuseSecs * 1000;
   const fresh = new Set(d.readings.filter((r) => Date.parse(r.taken_at) >= since && !r.flags.includes("e")).map((r) => r.route_id));
   const todo = d.routes.filter((r) => r.active && !fresh.has(r.id));
-  if (!d.routes.some((r) => r.active)) return setNote("Only routes with live checks on are checked. Turn one on in Edit.");
-  if (!todo.length) return setNote("Checked in the last 5 minutes");
+  if (!todo.length) return;
   const r = await post("/api/check", { profile: d.profile, routes: todo });
   store.addReadings(r.rows || []);
-  if (r.note) setNote(r.note);
 }
 
 function Header({ email, onSettings }) {
@@ -138,7 +184,7 @@ function Header({ email, onSettings }) {
       {onSettings && (
         <nav>
           <button className="ghost sm" onClick={onSettings}>Settings</button>
-          {email && <form action="/auth/signout" method="post"><button className="ghost sm" title={email}>Sign out</button></form>}
+          {email && <form action="/auth/signout" method="post" onSubmit={store.forgetRefresh}><button className="ghost sm" title={email}>Sign out</button></form>}
         </nav>
       )}
     </header>
@@ -180,8 +226,10 @@ function DestGroup({ group, onEdit }) {
 function RouteCard({ item, tags, max, onEdit }) {
   const { route, journey: j, live, takenAt, name } = item;
   const local = useContext(Local);
+  const { fresh, refreshedAt } = useContext(Freshness);
   const [open, setOpen] = useState(false);
-  const at = new Date(takenAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+  // Flashing green while this route's live time came from the latest refresh; orange with its time once it's older.
+  const current = live && fresh && refreshedAt - Date.parse(takenAt) < 2 * REFRESH_MS;
   const t = j?.tram && j.tram.alight ? j.tram : null;
   const pct = (m) => `${(m / max) * 100}%`;
   const legs = !j || j.totalMins == null ? [] : [
@@ -227,8 +275,8 @@ function RouteCard({ item, tags, max, onEdit }) {
       </div>
       {open && <Details route={route} journey={j} />}
       <div className="route-foot">
-        <span className={`status${j && live ? " live" : ""}`}>
-          {!j ? "No times yet" : live ? `Live at ${at}` : "Estimate"}
+        <span className={`status${!j || !live ? "" : current ? " live" : " stale"}`}>
+          {!j ? "No times yet" : !live ? "Estimate" : current ? "Live" : `Last refreshed ${clock(takenAt)}`}
         </span>
         <div className="row">
           <button className="ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Trams and best time"}</button>

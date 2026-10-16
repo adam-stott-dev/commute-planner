@@ -29,7 +29,7 @@ tests/               `npm test` (plain Node)
 ## No-database mode (TomTom only)
 
 Leave the Supabase variables unset and the app runs with just `TOMTOM_API_KEY`: no sign-in, and each browser keeps
-its own home, routes and live checks in local storage. Live checks run when you press "Check live now"; the background
+its own home, routes and live checks in local storage. Live checks run while the page is open (see below); the background
 job, plans and history across devices need Supabase. Setting the Supabase variables (and redeploying) switches the
 accounts version back on. Note that in this mode the address search and live check endpoints are open to anyone with
 the URL, so keep the URL private or watch TomTom usage.
@@ -52,8 +52,13 @@ the URL, so keep the URL private or watch TomTom usage.
 
 The free tier is 20,000 routing requests a month. One automatic route with a 1-hour window on weekdays uses about
 13 checks a day, about 280 a month, so the free tier covers roughly 70 routes (about 35 free users) before needing
-pay-as-you-go credit. Address searches and "Check live now" also count; "Check live now" is limited to once every
-5 minutes per route.
+pay-as-you-go credit. Address searches also count.
+
+The dashboard loads live times when it opens and refreshes them every minute while it's the focused window
+(`EXTRAS.liveRefreshSecs`). Each refresh costs one request per route with live checks on, so a page kept in front of
+you uses about 60 requests an hour per route. A TomTom answer under 55 seconds old (`EXTRAS.liveReuseSecs`) is reused
+for other tabs, other people on the same route and the background job. The last refresh is kept in the browser, so
+the page shows it straight away on the next visit and keeps showing it when offline.
 
 ## Timetable
 
