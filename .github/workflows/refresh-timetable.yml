@@ -1,5 +1,7 @@
 # Rebuilds the Metrolink timetable from TfGM's GTFS feed every Monday and pushes it to main (Vercel redeploys).
 # If the download, the build or the tests fail, nothing is committed and GitHub emails the repo owner.
+# GitHub turns off schedules in public repos after 60 days without activity; the weekly commit and the
+# re-enable step at the end keep this one on either way.
 name: Refresh tram timetable
 
 on:
@@ -9,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # lets the last step keep this schedule switched on
 
 concurrency: refresh-timetable
 
@@ -55,3 +58,9 @@ jobs:
           git diff --cached --quiet && { echo "No change"; exit 0; }
           git commit -m "Refresh tram timetable from TfGM GTFS"
           git push
+
+      - name: Keep this schedule switched on
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/refresh-timetable.yml/enable"
