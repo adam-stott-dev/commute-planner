@@ -4,7 +4,7 @@
   --ink: #1a1c20; --ink-2: #464a52; --muted: #6c7079;
   --line: #e2e0da; --line-strong: #c9c6be;
   --primary: #1f2933; --primary-hover: #323e4a; --primary-ink: #ffffff;
-  --good: #1d7448; --warn: #a3470f; --danger: #b42318; --focus: #2b66d9;
+  --good: #1d7448; --warn: #a3470f; --stale: #d9690a; --danger: #b42318; --focus: #2b66d9;
   --seg-drive: #4b6a9b; --seg-wait: #b8bcc3; --seg-tram: #e5b000; --seg-walk: #3c8f6b;
   --radius: 8px; --radius-lg: 12px;
   --shadow: 0 1px 2px rgba(20, 22, 26, .05);
@@ -17,7 +17,7 @@
     --ink: #eceef0; --ink-2: #c3c7cd; --muted: #8f959e;
     --line: #2a2f35; --line-strong: #3b4148;
     --primary: #eceef0; --primary-hover: #ffffff; --primary-ink: #121417;
-    --good: #5cc28f; --warn: #ec9a5f; --danger: #f07a6e; --focus: #7ea6ff;
+    --good: #5cc28f; --warn: #ec9a5f; --stale: #f59a45; --danger: #f07a6e; --focus: #7ea6ff;
     --seg-drive: #7d9bcc; --seg-wait: #59606a; --seg-tram: #f0c228; --seg-walk: #5cb08b;
     --shadow: none; --shadow-lg: 0 12px 32px rgba(0, 0, 0, .5);
     color-scheme: dark;
@@ -126,7 +126,14 @@ label, .label { display: block; font-size: .85rem; font-weight: 550; color: var(
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
 .status.live { color: var(--good); }
-.status.live::before { background: var(--good); }
+.status.live::before { background: var(--good); animation: live-pulse 1.6s ease-in-out infinite; }
+.status.stale { color: var(--warn); }
+.status.stale::before { background: var(--stale); }
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 45%, transparent); }
+  50% { opacity: .35; box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .status.live::before { animation: none; } }
 
 /* Journey bar and its legs */
 .bar { display: flex; gap: 2px; height: 6px; margin: 2px 0 10px; }
