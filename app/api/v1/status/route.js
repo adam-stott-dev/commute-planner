@@ -1,4 +1,4 @@
-// Public health check (no API key): timetable versions for both halves of the API.
+// Public health check (no API key): timetable versions for both halves of the API. Cached by the CDN for 5 minutes.
 import { apiRoute, apiJson, OPTIONS } from "@/lib/server/api.js";
 import { withTimetable } from "@/lib/metrolink/respond.js";
 import { timetableInfo } from "@/lib/engine/tram.js";
@@ -17,4 +17,4 @@ export const GET = apiRoute(() => withTimetable((tt) => apiJson({
     trips: tt.data.trips.length,
   },
   journeyTimetable: timetableInfo,
-})), { isPublic: true });
+}, { cacheSeconds: 300, shared: true })), { isPublic: true });

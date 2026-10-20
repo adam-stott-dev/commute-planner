@@ -8,8 +8,9 @@ import { buildData, cleanStopName } from "../scripts/build-metrolink.mjs";
 import { Timetable } from "../lib/metrolink/timetable.js";
 import { localToInstant, formatLocalIso } from "../lib/metrolink/time.js";
 import { checkApiKey, hashKey, keyStoreConfig } from "../lib/server/api-keys.js";
-import { apiRoute, pointParam } from "../lib/server/api.js";
-import { apiJourneys, parkAndRides } from "../lib/server/core.js";
+import { apiRoute, pointParam, fromApp } from "../lib/server/api.js";
+import { apiJourneys, parkAndRides, nextLeave, profileInput, routeInput, routePatch } from "../lib/server/core.js";
+import { handleKeyRequest } from "../lib/server/key-accounts.js";
 import { londonDate } from "../lib/engine/journey.js";
 
 const fixtureDir = path.join(import.meta.dirname, "fixtures", "gtfs");
@@ -114,10 +115,11 @@ test("API key checks: missing, unknown, allowed, rate limited, store down", asyn
   };
   assert.equal((await checkApiKey(null, { rpc, now })).code, "missing_api_key");
   assert.equal((await checkApiKey("nope", { rpc, now })).status, 401);
-  assert.deepEqual(await checkApiKey("good", { rpc, now }), { ok: true, limit: 60, remaining: 59, reset: Date.parse(reset_at) });
+  assert.deepEqual(await checkApiKey("good", { rpc, now }), { ok: true, limit: 60, remaining: 59, reset: Date.parse(reset_at), dayLimit: null, dayRemaining: null });
   assert.ok(!seen.includes("good")); // only hashes leave the server
   const busy = await checkApiKey("busy", { rpc, now });
   assert.deepEqual([busy.status, busy.retryAfter], [429, 30]);
+  assert.match(busy.message, /60 a minute/);
 
   const down = async () => { throw new Error("connection refused"); };
   const err = console.error;
@@ -126,6 +128,8 @@ test("API key checks: missing, unknown, allowed, rate limited, store down", asyn
     assert.equal((await checkApiKey("good", { rpc: down, now: now + 60000 })).ok, true); // valid a minute ago
     assert.equal((await checkApiKey("other", { rpc: down, now })).status, 503);
     assert.equal((await checkApiKey("good", { rpc: down, now: now + 11 * 60000 })).status, 503);
+    assert.equal((await checkApiKey("good", { rpc: down, now: now + 60000, tomtom: true })).status, 503); // TomTom calls must be counted
+
   } finally { console.error = err; }
 });
 
@@ -174,4 +178,102 @@ test("journeys rank every park and ride plus driving, with tags", () => {
   assert.equal(opts.find((o) => o.kind === "drive").cost.parking, 9);
   assert.deepEqual(pointParam("53.48, -2.24"), { lat: 53.48, lon: -2.24 });
   assert.equal(pointParam("53.48"), null);
+});
+
+test("daily and TomTom limits say which limit was hit", async () => {
+  const now = Date.parse("2026-10-20T15:00:00Z");
+  const seen = [];
+  const rpc = async (hash, tomtom) => {
+    seen.push(tomtom);
+    return tomtom
+      ? { allowed: false, limited_by: "minute", per_minute: 2, remaining: 0, per_day: 50, remaining_today: 10, reset_at: "2026-10-20T15:01:00Z" }
+      : { allowed: false, limited_by: "day", per_minute: 60, remaining: 40, per_day: 5000, remaining_today: 0, reset_at: "2026-10-20T23:00:00Z" };
+  };
+  const day = await checkApiKey("k", { rpc, now });
+  assert.deepEqual([day.status, day.retryAfter, day.dayRemaining], [429, 8 * 3600, 0]);
+  assert.match(day.message, /5000 a day/);
+  const tt = await checkApiKey("k", { rpc, now, tomtom: true });
+  assert.match(tt.message, /address search are limited to 2 a minute/);
+  assert.deepEqual(seen, [false, true]);
+});
+
+test("signed-in people reach the API only from the app's own pages", async () => {
+  const saved = { ...process.env };
+  Object.assign(process.env, { SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "k" });
+  try {
+    const app = { "Sec-Fetch-Site": "same-origin" };
+    let keyed = 0;
+    const check = async (k, o) => { keyed++; return k ? { ok: true, limit: 2, remaining: 1, reset: 0, tomtom: o.tomtom } : { ok: false, status: 401, code: "missing_api_key", message: "" }; };
+    const someone = async () => ({ user: { id: "u" }, profile: {} });
+    const nobody = async () => null;
+    const echo = (req, ctx, caller) => Response.json({ who: caller.user?.id ?? (caller.key ? "key" : null) });
+    const req = (headers, method = "GET") => new Request("https://a.test/api/v1/x", { method, headers });
+
+    // Default routes: a signed-in person in the app, or a key from anywhere.
+    const either = apiRoute(echo, { check, resolveUser: someone });
+    assert.equal((await (await either(req(app))).json()).who, "u");
+    assert.equal(keyed, 0);
+    assert.equal((await either(req({}))).status, 401); // no key, not the app: needs a key
+    assert.equal((await (await either(req({ "X-API-Key": "k" }))).json()).who, "key");
+    assert.equal((await apiRoute(echo, { check, resolveUser: nobody })(req(app))).status, 401);
+    const signedInRes = await either(req(app));
+    assert.equal(signedInRes.headers.get("vary"), "Cookie");
+
+    // /me routes: the app only, never a key.
+    const mine = apiRoute(echo, { auth: "user", check, resolveUser: someone });
+    assert.equal((await mine(req(app))).status, 200);
+    assert.equal((await mine(req({ "X-API-Key": "k" }))).status, 403);
+    assert.equal((await mine(req({ "Sec-Fetch-Site": "cross-site" }))).status, 403);
+    assert.equal((await mine(req({ Origin: "https://a.test", Host: "a.test" }, "POST"))).status, 200);
+    assert.equal((await mine(req({ Origin: "https://evil.test", Host: "a.test" }, "POST"))).status, 403);
+
+    // TomTom routes pass the flag on to the key check.
+    let flag;
+    const tomtomRoute = apiRoute(echo, { tomtom: true, check: async (k, o) => { flag = o.tomtom; return { ok: true, limit: null }; } });
+    await tomtomRoute(req({ "X-API-Key": "k" }));
+    assert.equal(flag, true);
+  } finally { process.env = saved; }
+  assert.equal(fromApp(new Request("https://a.test/", { headers: { "Sec-Fetch-Site": "same-site" } })), false);
+});
+
+test("the keys page: 1 key per account unless raised, revoke only your own", async () => {
+  const calls = [];
+  const q = (result) => {
+    const chain = new Proxy({}, { get: (t, prop) => (prop === "then" ? (res) => res(result) : (...args) => { calls.push([prop, ...args]); return chain; }) });
+    return chain;
+  };
+  let rpcResult = { data: "cmk_new", error: null }, updated = [{ id: "a" }];
+  const db = {
+    from: (table) => q(table === "api_accounts" ? { data: null } : table === "api_keys" ? { data: updated, error: null } : { data: [{ id: "a", name: "Mine" }], error: null }),
+    rpc: async (fn, args) => { calls.push([fn, args]); return rpcResult; },
+  };
+  const user = { id: "u1", email: "a@b.c" };
+  assert.equal((await handleKeyRequest({ method: "GET", user: null }, db)).status, 401);
+  const list = await handleKeyRequest({ method: "GET", user }, db);
+  assert.deepEqual([list.body.maxKeys, list.body.keys.length], [1, 1]);
+  assert.equal((await handleKeyRequest({ method: "POST", user, body: { name: " " } }, db)).status, 400);
+  const made = await handleKeyRequest({ method: "POST", user, body: { name: "My app" } }, db);
+  assert.deepEqual([made.status, made.body.key], [201, "cmk_new"]);
+  assert.deepEqual(calls.find((c) => c[0] === "create_api_key")[1], { p_name: "My app", p_user_id: "u1" });
+  rpcResult = { data: null, error: { message: "key_limit: you can have 1 active API key" } };
+  const full = await handleKeyRequest({ method: "POST", user, body: { name: "Another" } }, db);
+  assert.equal(full.body.error.message, "You can have 1 active API key. Revoke one first, or ask for more.");
+  assert.equal((await handleKeyRequest({ method: "DELETE", user, id: "a" }, db)).status, 200);
+  assert.ok(calls.some((c) => c[0] === "eq" && c[1] === "user_id" && c[2] === "u1"));
+  updated = [];
+  assert.equal((await handleKeyRequest({ method: "DELETE", user, id: "someone-elses" }, db)).status, 404);
+});
+
+test("the app's edits only accept sensible values", () => {
+  assert.equal(profileInput({ home_lat: 51.5, home_lon: -0.1 }).error.includes("Greater Manchester"), true);
+  assert.deepEqual(profileInput({ mpg: 45 }).values, { mpg: 45 });
+  const r = { dest_label: "Work", dest_lat: 53.478, dest_lon: -2.2564, mode: "park_ride", stop_id: "whitefield", leave_from: "07:00", leave_to: "08:00", days: [1, 2], active: true, user_id: "someone-else" };
+  const row = routeInput(r);
+  assert.equal(row.stop_id, "whitefield");
+  assert.equal("user_id" in row || "id" in row, false);
+  assert.equal(routeInput({ ...r, stop_id: "nowhere" }), null);
+  assert.deepEqual(routePatch({ active: 0, leave_from: "06:30", user_id: "x" }), { active: false, leave_from: "06:30" });
+  assert.equal(routePatch({ days: [0] }), null);
+  const at = nextLeave("07:30", [1], new Date("2026-10-20T12:00:00Z")); // a Tuesday: next Monday
+  assert.equal(at.toISOString(), "2026-10-26T07:30:00.000Z");
 });

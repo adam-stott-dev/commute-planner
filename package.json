@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "data": "node scripts/build-metrolink.mjs",
+    "docs:generate": "node scripts/generate-docs.mjs",
     "prebuild": "npm run data",
     "build": "next build",
     "start": "next start",
@@ -14,9 +15,22 @@
   "dependencies": {
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.118.0",
+    "cn": "^0.4.0",
     "fflate": "0.8.3",
+    "fumadocs-core": "16.17.5",
+    "fumadocs-mdx": "15.4.7",
+    "fumadocs-openapi": "^12.5.4",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.17.5",
+    "lucide-react": "^1.60.0",
     "next": "16.4.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "shiki": "^4.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/mdx": "^2.0.14",
+    "postcss": "^8.5.31",
+    "tailwindcss": "^4.3.3"
   }
 }

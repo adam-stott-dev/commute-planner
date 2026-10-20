@@ -9,8 +9,8 @@ or drive all the way, ranked on live traffic, tram timetables and cost.
 - **Automatic checks:** a background job (Vercel Cron, every 5 minutes) gets a live TomTom traffic time for each
   active route while its leave window is open, and saves it. Routes from nearby homes to the same place share requests.
 - **Plans:** free = 2 automatic routes, premium = 10 (not sold yet). Limits are enforced in the database.
-- **Public API** (`/api/v1`): journey planning and scheduled Metrolink tram times for other apps, behind API keys
-  tracked in Supabase. See [Public API](#public-api).
+- **One API** (`/api/v1`, docs at `/docs`): the app and other apps use the same endpoints. Other apps need an API
+  key, which people create themselves after signing in. See [Public API and docs](#public-api-and-docs).
 
 ## Stack
 
@@ -18,14 +18,16 @@ Next.js (App Router, JavaScript) on Vercel · Supabase (Postgres + Auth, row lev
 TfGM GTFS timetable (Open Government Licence).
 
 ```
-app/                 pages, API routes (app/api/*) and the cron job (app/api/cron/collect)
-app/components/App.jsx   the signed-in app (dashboard, onboarding, add/edit route)
+app/(app)/           the app's pages
+app/api/             the API (app/api/v1) and the cron job (app/api/cron/collect)
+app/(app)/components/App.jsx   the app (dashboard, onboarding, add/edit route), all through /api/v1
 lib/engine/          journey maths: tram legs, fares, drive estimates, TomTom (no framework code)
 lib/server/core.js   shared server logic (due checks, readings, history)
 lib/supabase/        Supabase clients (browser, server, service role)
 lib/metrolink/       scheduled Metrolink departures, stops and lines for the public API
-lib/server/api*.js   public API wrapper (CORS, errors) and API key checks
-app/api/v1/          public API routes; openapi.json is the spec
+lib/server/api*.js   API wrapper (who can call, limits, caching, errors) and API key checks
+app/api/v1/          the API (the app uses it too); openapi.json is the spec
+app/(docs), content/docs, lib/docs   the docs site at /docs (Fumadocs), with the API keys page
 scripts/build-metrolink.mjs  builds data/metrolink.json from TfGM's GTFS zip (runs before every build)
 supabase/migrations/ database schema, policies and plan limits
 scripts/build_timetable.py   rebuilds lib/engine/timetable-data.js from TfGM's GTFS zip
@@ -37,16 +39,18 @@ tests/               `npm test` (plain Node)
 Leave the Supabase variables unset and the app runs with just `TOMTOM_API_KEY`: no sign-in, and each browser keeps
 its own home, routes and live checks in local storage. Live checks run while the page is open (see below); the background
 job, plans and history across devices need Supabase. Setting the Supabase variables (and redeploying) switches the
-accounts version back on. Note that in this mode the address search and live check endpoints are open to anyone with
-the URL, so keep the URL private or watch TomTom usage.
+accounts version back on. In this mode there are no accounts, so the API lets the app's own pages through unsigned
+(other callers still need a key, and keys need Supabase). It's meant for local development: deployed, the app should
+run with Supabase so everyone signs in.
 
 ## Setup
 
-1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql` in the SQL editor.
-   - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/auth/confirm` to redirect URLs.
+1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql`, then
+   `0002_api_keys.sql`, in the SQL editor.
+   - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/**` to redirect URLs.
    - Auth → Email templates → Magic link: change the link to
-     `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` so links work when opened in a different
-     browser or the phone's mail app.
+     `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}` so links work when
+     opened in a different browser or the phone's mail app, and return to the app or the API keys page.
    - Supabase's built-in email sender is rate-limited (a few emails an hour). Before inviting users, add custom SMTP
      (e.g. Resend's free tier) under Auth → SMTP.
 2. **Vercel:** import the GitHub repo. Add environment variables (the Vercel Supabase integration adds the first three):
@@ -54,36 +58,36 @@ the URL, so keep the URL private or watch TomTom usage.
    and optionally `CRON_SECRET` (Vercel Cron sends it automatically).
 3. Deploy. Cron needs a Pro plan for every-5-minute schedules.
 
-## Public API
+## Public API and docs
 
-One API for other apps (merged from the former tfgm-metrolink-api repo). Everything is under `/api/v1`; send a key in
-the `X-API-Key` header (or `?api_key=`). The spec is served at `/api/v1/openapi.json`.
+Everything goes through one API under `/api/v1` (merged from the former tfgm-metrolink-api repo), including the app's
+own screens. The docs, with a playground for every endpoint, are at `/docs`; the spec is `/api/v1/openapi.json`.
 
-| Endpoint | Description |
-| --- | --- |
-| `GET /journeys?from=lat,lon&to=lat,lon&at=&parking=&mpg=` | Every park and ride plus driving, ranked (estimates, no TomTom calls) |
-| `GET /park-and-rides` | The park and ride sites the planner uses |
-| `GET /stops?q=&lat=&lon=&limit=` | List or search Metrolink stops, optionally nearest first |
-| `GET /stops/{stop}` | A stop with its platforms and lines |
-| `GET /stops/{stop}/departures?limit=&within=&route=&at=` | Next scheduled departures |
-| `GET /routes`, `GET /routes/{route}` | Metrolink lines, and one line's stops in order |
-| `GET /status`, `GET /openapi.json` | Health and timetable versions; the spec (no key needed) |
+- **Journeys:** `/journeys` (park and ride or drive, ranked; estimates, no TomTom), `/park-and-rides`, `/places`
+  (address search, TomTom).
+- **Metrolink:** `/stops`, `/stops/{stop}`, `/stops/{stop}/departures`, `/routes`, `/routes/{route}` (scheduled times).
+- **Your account** (`/me/...`): dashboard, live checks, profile, routes and history. The app only.
+- **Public:** `/status`, `/openapi.json`.
 
-Tram times are scheduled, not live. Errors are always `{ "error": { "code", "message" } }`.
+**Who can call it** (`lib/server/api.js`): a signed-in person from the app's own pages (session cookie and a
+same-origin request), or anyone with an API key. Signed-in people can't use the API from scripts or other sites
+without a key, and `/me` never accepts a key.
 
-**API keys** live in Supabase (`supabase/migrations/0002_api_keys.sql`, which works on its own without 0001). Only a
-SHA-256 hash of each key is stored. Every request calls `use_api_key`, which applies the key's per-minute limit
-(fixed one-minute window, `X-RateLimit-*` headers, 429 with `Retry-After`) and counts it per day.
+**API keys** (`supabase/migrations/0002_api_keys.sql`): people sign in on `/docs/api-keys` with the same magic link
+as the app and create their key there. Only a SHA-256 hash is stored. Each account gets 1 active key; admins raise
+`max_keys` (and the limits new keys get) in the `api_accounts` table, or change one key in `api_keys`. Every key
+request calls `use_api_key`, which applies the key's limits and counts usage per day (`select * from api_key_usage`).
+Default limits: 60 a minute and 5,000 a day, and for endpoints that call TomTom (`/places`) 2 a minute and 50 a day.
+Over a limit returns 429 with `Retry-After`.
 
-- Create a key in the SQL editor: `select public.create_api_key('Who it is for', 60);` (60 requests a minute). It is
-  shown once.
-- Revoke: `update public.api_keys set revoked_at = now() where key_prefix = 'cmk_xxxxxxxx';`
-- Usage: `select * from public.api_key_usage;` (today, last 30 days, total, rate limited).
+**Caching:** `/status` and the spec are cached by Vercel's CDN. Other answers are cached only in the caller's
+browser (the CDN can't check keys or sign-in): stops and lines for an hour, departures for 30 seconds, journeys for
+1 to 10 minutes, history for 2 minutes, address searches for a day (also kept on the server, so a repeat costs no
+TomTom request). The dashboard is never cached; the app keeps its last copy for offline use.
 
-The server needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`). These are server-only, so
-setting them does not switch the app out of no-database mode; that only happens when the `NEXT_PUBLIC_SUPABASE_*`
-variables are set. Without them the API is open under `next dev` and returns 503 when deployed. If Supabase can't be
-reached, keys that worked in the last 10 minutes keep working.
+**Docs site** (Fumadocs): `content/docs` (Markdown pages), `app/(docs)` (its own root layout, so its Tailwind styles
+never reach the app in `app/(app)`), `lib/docs`. After changing `openapi.json`, run `npm run docs:generate` to rebuild
+the API reference pages.
 
 **Metrolink data:** `npm run build` first runs `npm run data`, which downloads TfGM's GTFS zip and writes
 `data/metrolink.json` (not committed), so each deploy has the latest timetable; the weekly timetable refresh push

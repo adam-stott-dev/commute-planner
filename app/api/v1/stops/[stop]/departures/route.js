@@ -25,6 +25,6 @@ export const GET = apiRoute(async (request, ctx) => {
       from: formatLocalIso(from),
       realtime: false,
       departures: tt.departures(stop, { from, limit, route, withinMinutes: within }),
-    });
+    }, { cacheSeconds: params.get("at") ? 3600 : 30 }); // "now" moves on; a fixed time doesn't
   });
 });

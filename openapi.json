@@ -3,7 +3,7 @@
   "info": {
     "title": "Commuter API",
     "version": "1.0.0",
-    "description": "Greater Manchester commute planning and scheduled Metrolink tram times in one API. Journeys rank every Metrolink park and ride plus driving all the way, on estimated drive times, the tram timetable and cost. Tram times come from the official Greater Manchester GTFS timetable and are scheduled, not live.",
+    "description": "Greater Manchester commute planning and scheduled Metrolink tram times in one API. Journeys rank every Metrolink park and ride plus driving all the way, on estimated drive times, the tram timetable and cost. Tram times come from the official Greater Manchester GTFS timetable and are scheduled, not live. The Commute Planner app uses this same API: signed-in people can call it from the app without a key, and the /api/v1/me endpoints act for them. Every other caller needs an API key, which has its own limits.",
     "license": {
       "name": "Timetable data: ODbL 1.0 (Transport for Greater Manchester)",
       "url": "https://opendatacommons.org/licenses/odbl/1-0/"
@@ -26,6 +26,10 @@
       "description": "Ranked ways to get from A to B by park and ride or car."
     },
     {
+      "name": "Your account",
+      "description": "The signed-in person's commute: home, routes, live times and history. Used by the Commute Planner app."
+    },
+    {
       "name": "Stops",
       "description": "Tram stops and their scheduled departures."
     },
@@ -46,7 +50,7 @@
         "tags": [
           "Journeys"
         ],
-        "description": "Every Metrolink park and ride plus driving all the way from `from` to `to`, best first. Drive times are estimates (no live traffic); trams use the timetable (direct trams only). Both points must be in Greater Manchester.",
+        "description": "Every Metrolink park and ride plus driving all the way from `from` to `to`, best first. Drive times are estimates (no live traffic); trams use the timetable (direct trams only). Both points must be in Greater Manchester. Give either `at`, or a usual leave time (`leave`) with `days` to plan the next such morning. Signed-in callers default to their own mpg.",
         "parameters": [
           {
             "name": "from",
@@ -77,6 +81,25 @@
               "type": "string",
               "format": "date-time"
             }
+          },
+          {
+            "name": "leave",
+            "in": "query",
+            "description": "Usual leave time, HH:MM (instead of `at`)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{2}:\\d{2}$"
+            },
+            "example": "07:30"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "With `leave`: ISO weekdays, 1 = Monday (default 1,2,3,4,5)",
+            "schema": {
+              "type": "string"
+            },
+            "example": "1,2,3,4,5"
           },
           {
             "name": "parking",
@@ -168,7 +191,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/park-and-rides": {
@@ -214,7 +245,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/stops": {
@@ -302,7 +341,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/stops/{stop}": {
@@ -341,7 +388,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/stops/{stop}/departures": {
@@ -461,7 +516,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/routes": {
@@ -507,7 +570,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/routes/{route}": {
@@ -552,7 +623,15 @@
           "503": {
             "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ]
       }
     },
     "/api/v1/status": {
@@ -670,6 +749,558 @@
           }
         }
       }
+    },
+    "/api/v1/places": {
+      "get": {
+        "operationId": "searchPlaces",
+        "summary": "Search addresses",
+        "tags": [
+          "Journeys"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "AppSession": []
+          }
+        ],
+        "description": "Address and postcode search in Greater Manchester, to get the points `/journeys` needs. It calls TomTom, so API keys get much lower limits here (by default 2 a minute and 50 a day). Answers are cached for a day.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "At least 3 characters",
+            "schema": {
+              "type": "string"
+            },
+            "example": "M2 5PD"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "lat": {
+                            "type": "number"
+                          },
+                          "lon": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/me/dashboard": {
+      "get": {
+        "operationId": "getDashboard",
+        "summary": "Get your dashboard",
+        "description": "Your profile, plan limits and every route with its latest live time (under 10 minutes old) or an estimate for leaving now. Never cached.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dashboard.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Dashboard."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/live-checks": {
+      "post": {
+        "operationId": "runLiveChecks",
+        "summary": "Check live times now",
+        "description": "Gets live TomTom traffic times for your automatic routes. Routes checked in the last minute are skipped, and answers under a minute old are shared between people on the same route.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many routes were checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "How many routes were checked."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/profile": {
+      "patch": {
+        "operationId": "updateProfile",
+        "summary": "Update your profile",
+        "description": "Change your home (must be in Greater Manchester) and your car's mpg.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Saved."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "home_label": {
+                    "type": "string"
+                  },
+                  "home_lat": {
+                    "type": "number"
+                  },
+                  "home_lon": {
+                    "type": "number"
+                  },
+                  "mpg": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/routes": {
+      "post": {
+        "operationId": "addRoutes",
+        "summary": "Add routes",
+        "description": "Adds one or more routes. Your plan limits how many are automatic; going over returns `route_limit`.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new route ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The new route ids."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "routes"
+                ],
+                "properties": {
+                  "routes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "dest_label",
+                        "dest_lat",
+                        "dest_lon",
+                        "mode",
+                        "leave_from",
+                        "leave_to",
+                        "days"
+                      ],
+                      "properties": {
+                        "dest_label": {
+                          "type": "string"
+                        },
+                        "dest_lat": {
+                          "type": "number"
+                        },
+                        "dest_lon": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "park_ride",
+                            "drive"
+                          ]
+                        },
+                        "stop_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Park and ride id when mode is park_ride"
+                        },
+                        "parking_cost": {
+                          "type": "number"
+                        },
+                        "leave_from": {
+                          "type": "string",
+                          "example": "07:00"
+                        },
+                        "leave_to": {
+                          "type": "string",
+                          "example": "08:30"
+                        },
+                        "days": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 7
+                          }
+                        },
+                        "active": {
+                          "type": "boolean",
+                          "description": "Checked automatically (limited by plan)"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/routes/{id}": {
+      "patch": {
+        "operationId": "updateRoute",
+        "summary": "Update a route",
+        "description": "Change a route's leave window, days, parking cost or whether it's automatic.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Saved."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Route id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "leave_from": {
+                    "type": "string",
+                    "example": "07:00"
+                  },
+                  "leave_to": {
+                    "type": "string",
+                    "example": "08:30"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7
+                    }
+                  },
+                  "parking_cost": {
+                    "type": "number"
+                  },
+                  "active": {
+                    "type": "boolean",
+                    "description": "Checked automatically (limited by plan)"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRoute",
+        "summary": "Delete a route",
+        "description": "Deletes the route and its history.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Deleted."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Route id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/me/routes/{id}/history": {
+      "get": {
+        "operationId": "getRouteHistory",
+        "summary": "Get best time to leave",
+        "description": "The typical (median) door-to-door time for each 5-minute slot in the route's leave window, from the last 4 weeks of live checks. Cached for 2 minutes.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "History by slot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "History by slot."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Route id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -679,6 +1310,12 @@
         "in": "header",
         "name": "X-API-Key",
         "description": "Your API key."
+      },
+      "AppSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sb-auth-token",
+        "description": "The Commute Planner app's own sign-in (Supabase magic link). Only accepted on requests from the app's pages; other apps use an API key."
       }
     },
     "parameters": {
@@ -1145,10 +1782,10 @@
         }
       },
       "RateLimited": {
-        "description": "Too many requests for this API key.",
+        "description": "Over one of this key's limits: requests a minute, requests a day, or the lower limits on endpoints that call TomTom.",
         "headers": {
           "Retry-After": {
-            "description": "Seconds until you can retry.",
+            "description": "Seconds until you can retry (the next minute, or midnight UK time for a daily limit).",
             "schema": {
               "type": "integer"
             }
@@ -1170,6 +1807,18 @@
             "schema": {
               "type": "integer"
             }
+          },
+          "X-RateLimit-Limit-Day": {
+            "description": "Requests allowed per day (UK time), when the key has a daily limit.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "X-RateLimit-Remaining-Day": {
+            "description": "Requests left today.",
+            "schema": {
+              "type": "integer"
+            }
           }
         },
         "content": {
@@ -1182,6 +1831,16 @@
       },
       "Unavailable": {
         "description": "API keys can't be checked right now, or aren't set up on this server.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "SignedOut": {
+        "description": "Not signed in.",
         "content": {
           "application/json": {
             "schema": {

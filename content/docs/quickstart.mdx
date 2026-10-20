@@ -1,0 +1,66 @@
+---
+title: Quickstart
+description: Make your first request.
+---
+
+## 1. Get an API key
+
+Create one on the [API keys](/docs/api-keys) page. You only need your email.
+
+Need a point from an address? [`/api/v1/places?q=M2 5PD`](/docs/api/journeys/search-places) returns `lat` and `lon`
+(it has lower limits, so look addresses up once and keep the result).
+
+## 2. Plan a journey
+
+`from` and `to` are `lat,lon` points in Greater Manchester. `at` is when you leave (default now).
+
+```bash
+curl -H "X-API-Key: YOUR_KEY" \
+  "https://YOUR-DOMAIN/api/v1/journeys?from=53.6101,-2.2871&to=53.4780,-2.2564&at=2026-10-19T07:30:00%2B01:00"
+```
+
+```json
+{
+  "leaveAt": "2026-10-19T07:30:00+01:00",
+  "estimated": true,
+  "options": [
+    {
+      "kind": "park_ride",
+      "stop_id": "whitefield",
+      "name": "Whitefield",
+      "totalMins": 41,
+      "cost": { "fuel": 1.9, "tram": 6.1, "parking": 0, "total": 8, "zones": "1-3" },
+      "tram": { "from": "Whitefield", "alight": "Deansgate-Castlefield", "waitMins": 3, "tramMins": 22, "walkMins": 6 },
+      "tags": ["best", "cheapest"]
+    }
+  ]
+}
+```
+
+Options come best first: minutes plus cost, with every £1 counting as 2 minutes. Pass `parking` (pounds) if
+driving all the way means paying to park.
+
+## 3. Find a stop and its next trams
+
+```bash
+curl -H "X-API-Key: YOUR_KEY" "https://YOUR-DOMAIN/api/v1/stops?q=picc"
+curl -H "X-API-Key: YOUR_KEY" "https://YOUR-DOMAIN/api/v1/stops/piccadilly/departures?limit=3"
+```
+
+Stop IDs are slugs of the stop name, such as `piccadilly`, `st-peters-square` or `mediacityuk`.
+You can also use the GTFS ID of any of the stop's platforms.
+
+## Try it in the browser
+
+Every page in the [API Reference](/docs/api/journeys/plan-journey) has a playground.
+Press **Try in Playground**, enter your key in the **Authorization** section and press **Send**.
+
+## JavaScript example
+
+```js
+const res = await fetch("https://YOUR-DOMAIN/api/v1/stops/piccadilly/departures?limit=5", {
+  headers: { "X-API-Key": process.env.COMMUTER_API_KEY },
+});
+if (!res.ok) throw new Error((await res.json()).error.message);
+const { departures } = await res.json();
+```

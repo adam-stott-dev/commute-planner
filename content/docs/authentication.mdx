@@ -1,0 +1,69 @@
+---
+title: Authentication & limits
+description: API keys, rate limits and errors.
+---
+
+## API keys
+
+Create a key on the [API keys](/docs/api-keys) page, then send it in the `X-API-Key` header:
+
+```bash
+curl -H "X-API-Key: YOUR_KEY" https://YOUR-DOMAIN/api/v1/routes
+```
+
+If you can't set headers, an `api_key` query parameter also works, but it can end up in
+logs, so prefer the header.
+
+## Limits
+
+Each key has its own limits. By default:
+
+| | Per minute | Per day (UK time) |
+| --- | --- | --- |
+| All requests | 60 | 5,000 |
+| Address search ([`/places`](/docs/api/journeys/search-places)), which calls TomTom | 2 | 50 |
+
+Address search has much lower limits because it uses a paid traffic and maps service shared with the Commute
+Planner. Everything else is free to run. The API owner can raise a key's limits.
+
+Every key-authenticated response includes:
+
+| Header | Meaning |
+| --- | --- |
+| `X-RateLimit-Limit` | Requests allowed per minute (for this kind of request) |
+| `X-RateLimit-Remaining` | Requests left in the current minute |
+| `X-RateLimit-Reset` | Unix time (seconds) when the minute resets |
+| `X-RateLimit-Limit-Day`, `X-RateLimit-Remaining-Day` | The daily limit and what's left today |
+
+Going over a limit returns `429 Too Many Requests` with a `Retry-After` header in seconds: until the next minute,
+or until midnight UK time for a daily limit.
+
+## The Commute Planner app
+
+People signed in to the Commute Planner use the same API from the app without a key. That only works from the
+app's own pages: anything else, including scripts using your own sign-in, needs a key. The
+[Your account](/docs/api/your-account/get-dashboard) endpoints are only for the app and can't be used with a key.
+
+## Errors
+
+Errors always have the same shape:
+
+```json
+{ "error": { "code": "stop_not_found", "message": "No Metrolink stop matches \"foo\"." } }
+```
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `invalid_parameter` | A query parameter is missing or invalid |
+| 400 | `outside_area` | A journey point is outside Greater Manchester |
+| 401 | `missing_api_key`, `invalid_api_key`, `signed_out` | No key, an unknown or revoked key, or (in the app) not signed in |
+| 403 | `app_only` | A Your account endpoint called from outside the app |
+| 404 | `stop_not_found`, `route_not_found` | The stop or route doesn't exist |
+| 429 | `rate_limited` | Over one of this key's limits; the message says which |
+| 500 | `internal_error` | Something went wrong on our side |
+| 503 | `key_store_unavailable`, `not_configured` | Keys can't be checked right now, or aren't set up on this server |
+
+## CORS
+
+The API sends `Access-Control-Allow-Origin: *`, so you can call it from a browser.
+Remember that a key used in front-end code is visible to anyone using your site.
