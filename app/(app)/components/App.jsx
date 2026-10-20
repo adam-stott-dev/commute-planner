@@ -42,7 +42,7 @@ function Dashboard() {
   const local = useContext(Local);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
-  const [modal, setModal] = useState(null); // "home" | "add" | { edit: route }
+  const [modal, setModal] = useState(null); // "home" | "add" | "auto" | { edit: route }
   const [refreshedAt, setRefreshedAt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -128,6 +128,7 @@ function Dashboard() {
           {status.profile?.home_label && <p className="sub">From {status.profile.home_label}</p>}
         </div>
         <div className="row">
+          {status.routes.length > 1 && <button onClick={() => setModal("auto")}>{local ? "Live checks" : "Automatic checks"} ({activeCount} of {status.maxRoutes})</button>}
           <button className="primary" onClick={() => setModal("add")}>Add route</button>
         </div>
       </div>
@@ -163,6 +164,7 @@ function Dashboard() {
 
       {modal === "home" && <HomeModal profile={status.profile} onClose={() => setModal(status.profile?.home_lat == null ? "home" : null)} onSaved={saved} />}
       {modal === "add" && <AddRouteModal status={status} activeCount={activeCount} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "auto" && <AutoRoutesModal status={status} onClose={() => setModal(null)} onSaved={saved} />}
       {modal?.edit && <EditRouteModal route={modal.edit} activeCount={activeCount} max={status.maxRoutes} onClose={() => setModal(null)} onSaved={saved} />}
     </Freshness.Provider>
   );
@@ -548,7 +550,7 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
   const [err, setErr] = useState(null);
   const local = useContext(Local);
   async function save() {
-    const patch = { leave_from: from, leave_to: to, days, parking_cost: Number(parking) || 0, active };
+    const patch = { leave_from: from, leave_to: to, days, parking_cost: Number(parking) || 0, ...(active !== route.active && { active }) };
     if (local) {
       try { store.updateRoute(route.id, patch, max); return onSaved(); } catch (e) { return setErr(friendly(e, local)); }
     }
@@ -584,6 +586,63 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
         <span className="muted small">({route.active ? activeCount : activeCount + 1} of {max})</span>
       </label>
       {err && <p className="err small">{err}</p>}
+    </Modal>
+  );
+}
+
+// Choose which routes are checked automatically, all in one place. New routes are automatic while the plan has room,
+// and routes paused only because it was full turn back on when a slot frees up; a route switched off here stays off.
+function AutoRoutesModal({ status, onClose, onSaved }) {
+  const local = useContext(Local);
+  const max = status.maxRoutes;
+  const [on, setOn] = useState(() => new Set(status.routes.filter((x) => x.route.active).map((x) => x.route.id)));
+  const [state, setState] = useState({ busy: false, error: null });
+  const groups = groupByDest(status.routes);
+  const toggle = (id) => setOn((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+
+  async function save() {
+    setState({ busy: true, error: null });
+    // Switch routes off before switching others on, so the plan's limit is never exceeded on the way.
+    const changes = status.routes.filter((x) => x.route.active !== on.has(x.route.id))
+      .sort((a, b) => Number(on.has(a.route.id)) - Number(on.has(b.route.id)));
+    try {
+      for (const x of changes) {
+        const active = on.has(x.route.id);
+        if (local) store.updateRoute(x.route.id, { active }, max);
+        else await send("PATCH", `/me/routes/${x.route.id}`, { active });
+      }
+      onSaved();
+    } catch (e) { setState({ busy: false, error: friendly(e, local) }); }
+  }
+
+  return (
+    <Modal title={local ? "Live checks" : "Automatic checks"} onClose={onClose}
+      actions={<><span className="muted small">{on.size} of {max} on</span>
+        <div className="row"><button onClick={onClose}>Cancel</button><button className="primary" disabled={state.busy} onClick={save}>{state.busy ? "Saving…" : "Save"}</button></div></>}>
+      <p className="modal-intro">
+        {local ? "Routes with live checks on get live traffic times while this page is open." : "Automatic routes get live traffic times in their leave window and while this page is open."}{" "}
+        Others show an estimate. Your plan covers {max}.
+      </p>
+      {groups.map((g) => (
+        <div key={g.key} style={{ marginTop: 16 }}>
+          <div className="label">To {g.label}</div>
+          <div className="choices">
+            {g.items.map((x) => {
+              const checked = on.has(x.route.id), full = !checked && on.size >= max;
+              return (
+                <label className="choice" key={x.route.id} style={full ? { opacity: 0.55, cursor: "not-allowed" } : null}>
+                  <input type="checkbox" checked={checked} disabled={full} onChange={() => toggle(x.route.id)} />
+                  <span className="title">{x.route.mode === "drive" ? "Drive all the way" : `Park at ${x.name}`}</span>
+                  <span className="mins">{x.journey?.totalMins != null ? `${x.journey.totalMins} min` : ""}</span>
+                  <span className="desc">Leave {hhmm(x.route.leave_from)}–{hhmm(x.route.leave_to)} · {daysText(x.route.days)}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {on.size >= max && status.routes.length > max && <p className="warn-text">That's all {max} your plan covers. Untick one to choose another.</p>}
+      {state.error && <p className="err small">{state.error}</p>}
     </Modal>
   );
 }

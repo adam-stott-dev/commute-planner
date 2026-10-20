@@ -11,7 +11,12 @@ export const PATCH = apiRoute(async (request, ctx, { local, supabase }) => {
   const { id } = await ctx.params;
   const patch = routePatch(await body(request));
   if (!patch) return apiError(400, "invalid_parameter", "Leave times must be HH:MM and days ISO weekdays (1 = Monday).");
-  const { data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id");
+  let { data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id");
+  // Before migration 0003 there's no paused_by_user column: save the rest.
+  if (error && String(error.message).includes("paused_by_user")) {
+    delete patch.paused_by_user;
+    ({ data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id"));
+  }
   if (error) return routeError(error);
   if (!data.length) return apiError(404, "route_not_found", "Route not found.");
   return apiJson({ saved: true });

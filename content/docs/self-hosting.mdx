@@ -11,7 +11,7 @@ deploy together from [adam-stott-dev/commuter](https://github.com/adam-stott-dev
 1. Import the repository into Vercel. The default build works: `npm run build` downloads the GTFS timetable,
    builds `data/metrolink.json`, then runs `next build`. If TfGM's download fails, the build fails and the
    previous deployment keeps serving.
-2. In Supabase, run `supabase/migrations/0001_init.sql` and then `0002_api_keys.sql` in the SQL editor.
+2. In Supabase, run `supabase/migrations/0001_init.sql`, `0002_api_keys.sql` and `0003_auto_routes.sql`, in that order, in the SQL editor.
 3. Set the environment variables below (the Vercel Supabase integration adds the first three) and redeploy.
 
 ## Environment variables

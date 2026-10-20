@@ -9,6 +9,8 @@ or drive all the way, ranked on live traffic, tram timetables and cost.
 - **Automatic checks:** a background job (Vercel Cron, every 5 minutes) gets a live TomTom traffic time for each
   active route while its leave window is open, and saves it. Routes from nearby homes to the same place share requests.
 - **Plans:** free = 2 automatic routes, premium = 10 (not sold yet). Limits are enforced in the database.
+  Routes are automatic by default up to the limit; ones paused only because the plan was full turn on again when
+  there's room (e.g. after upgrading). "Automatic checks" on the dashboard picks which ones.
 - **One API** (`/api/v1`, docs at `/docs`): the app and other apps use the same endpoints. Other apps need an API
   key, which people create themselves after signing in. See [Public API and docs](#public-api-and-docs).
 
@@ -46,7 +48,7 @@ without Supabase shows "Not open yet" and the API answers nobody, unless you set
 ## Setup
 
 1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql`, then
-   `0002_api_keys.sql`, in the SQL editor.
+   `0002_api_keys.sql`, then `0003_auto_routes.sql`, in the SQL editor.
    - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/**` to redirect URLs.
    - Auth → Email templates → Magic link **and** Confirm signup (first-time emails use this one): change the link to
      `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}` so links work when

@@ -9,7 +9,7 @@ import { Timetable } from "../lib/metrolink/timetable.js";
 import { localToInstant, formatLocalIso } from "../lib/metrolink/time.js";
 import { checkApiKey, hashKey, keyStoreConfig } from "../lib/server/api-keys.js";
 import { apiRoute, pointParam, fromApp } from "../lib/server/api.js";
-import { apiJourneys, parkAndRides, nextLeave, profileInput, routeInput, routePatch } from "../lib/server/core.js";
+import { apiJourneys, parkAndRides, nextLeave, profileInput, routeInput, routePatch, routesToResume } from "../lib/server/core.js";
 import { handleKeyRequest } from "../lib/server/key-accounts.js";
 import { londonDate } from "../lib/engine/journey.js";
 
@@ -272,8 +272,18 @@ test("the app's edits only accept sensible values", () => {
   assert.equal(row.stop_id, "whitefield");
   assert.equal("user_id" in row || "id" in row, false);
   assert.equal(routeInput({ ...r, stop_id: "nowhere" }), null);
-  assert.deepEqual(routePatch({ active: 0, leave_from: "06:30", user_id: "x" }), { active: false, leave_from: "06:30" });
+  assert.deepEqual(routePatch({ active: 0, leave_from: "06:30", user_id: "x" }), { active: false, paused_by_user: true, leave_from: "06:30" });
+  assert.deepEqual(routePatch({ active: true }), { active: true, paused_by_user: false });
   assert.equal(routePatch({ days: [0] }), null);
   const at = nextLeave("07:30", [1], new Date("2026-10-20T12:00:00Z")); // a Tuesday: next Monday
   assert.equal(at.toISOString(), "2026-10-26T07:30:00.000Z");
+});
+
+test("paused routes are resumed up to the plan limit, best first, unless paused by hand", () => {
+  const row = (id, active, paused_by_user, score) => ({ route: { id, active, paused_by_user }, journey: { score } });
+  const rows = [row("a", true, false, 50), row("b", false, false, 70), row("c", false, true, 10), row("d", false, false, 60), row("e", false, false, 80)];
+  assert.deepEqual(routesToResume(rows, 3), ["d", "b"]);
+  assert.deepEqual(routesToResume(rows, 1), []);
+  // Before migration 0003 the column is missing, so nothing is resumed.
+  assert.deepEqual(routesToResume([{ route: { id: "x", active: false }, journey: null }], 10), []);
 });
