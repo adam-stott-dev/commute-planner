@@ -31,7 +31,7 @@ Without Supabase, the app runs without accounts and the API refuses key requests
 The app and the API keys page share one Supabase magic-link sign-in. In Supabase:
 
 - Auth → URL configuration: set the Site URL to your domain and add `https://YOUR-DOMAIN/**` to the redirect URLs.
-- Auth → Email templates → Magic link: point the link at
+- Auth → Email templates → Magic link and Confirm signup (first-time emails use Confirm signup): point the link at
 
 ```
 {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}

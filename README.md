@@ -48,7 +48,7 @@ without Supabase shows "Not open yet" and the API answers nobody, unless you set
 1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql`, then
    `0002_api_keys.sql`, in the SQL editor.
    - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/**` to redirect URLs.
-   - Auth → Email templates → Magic link: change the link to
+   - Auth → Email templates → Magic link **and** Confirm signup (first-time emails use this one): change the link to
      `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}` so links work when
      opened in a different browser or the phone's mail app, and return to the app or the API keys page.
    - Supabase's built-in email sender is rate-limited (a few emails an hour). Before inviting users, add custom SMTP
