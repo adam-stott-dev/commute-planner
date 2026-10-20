@@ -1,0 +1,1195 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Commuter API",
+    "version": "1.0.0",
+    "description": "Greater Manchester commute planning and scheduled Metrolink tram times in one API. Journeys rank every Metrolink park and ride plus driving all the way, on estimated drive times, the tram timetable and cost. Tram times come from the official Greater Manchester GTFS timetable and are scheduled, not live.",
+    "license": {
+      "name": "Timetable data: ODbL 1.0 (Transport for Greater Manchester)",
+      "url": "https://opendatacommons.org/licenses/odbl/1-0/"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment"
+    }
+  ],
+  "security": [
+    {
+      "ApiKeyAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Journeys",
+      "description": "Ranked ways to get from A to B by park and ride or car."
+    },
+    {
+      "name": "Stops",
+      "description": "Tram stops and their scheduled departures."
+    },
+    {
+      "name": "Routes",
+      "description": "Metrolink lines."
+    },
+    {
+      "name": "Status",
+      "description": "Service health and timetable version."
+    }
+  ],
+  "paths": {
+    "/api/v1/journeys": {
+      "get": {
+        "operationId": "planJourney",
+        "summary": "Plan a journey",
+        "tags": [
+          "Journeys"
+        ],
+        "description": "Every Metrolink park and ride plus driving all the way from `from` to `to`, best first. Drive times are estimates (no live traffic); trams use the timetable (direct trams only). Both points must be in Greater Manchester.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Start point as `lat,lon`",
+            "schema": {
+              "type": "string"
+            },
+            "example": "53.6101,-2.2871"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Destination as `lat,lon`",
+            "schema": {
+              "type": "string"
+            },
+            "example": "53.4780,-2.2564"
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "description": "When you leave, ISO 8601 (default now)",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "parking",
+            "in": "query",
+            "required": false,
+            "description": "Parking cost in pounds at the destination if you drive all the way",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "mpg",
+            "in": "query",
+            "required": false,
+            "description": "Your car's miles per gallon",
+            "schema": {
+              "type": "number",
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Options, best first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "to",
+                    "leaveAt",
+                    "estimated",
+                    "options"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "object",
+                      "properties": {
+                        "lat": {
+                          "type": "number"
+                        },
+                        "lon": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "to": {
+                      "type": "object",
+                      "properties": {
+                        "lat": {
+                          "type": "number"
+                        },
+                        "lon": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "leaveAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JourneyOption"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/park-and-rides": {
+      "get": {
+        "operationId": "listParkAndRides",
+        "summary": "List park and ride sites",
+        "tags": [
+          "Journeys"
+        ],
+        "description": "The Metrolink park and ride sites the journey planner considers.",
+        "responses": {
+          "200": {
+            "description": "All sites.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "parkAndRides"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "parkAndRides": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ParkAndRide"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/stops": {
+      "get": {
+        "operationId": "listStops",
+        "summary": "List stops",
+        "description": "Returns every Metrolink stop. Filter by name with `q`, or pass `lat` and `lon` to sort by distance.",
+        "tags": [
+          "Stops"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive name search.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "picc"
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "Latitude to sort stops by distance from. Requires `lon`.",
+            "schema": {
+              "type": "number"
+            },
+            "example": 53.4774
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "Longitude to sort stops by distance from. Requires `lat`.",
+            "schema": {
+              "type": "number"
+            },
+            "example": -2.231
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of stops to return.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching stops.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "stops"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "stops": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Stop"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/stops/{stop}": {
+      "get": {
+        "operationId": "getStop",
+        "summary": "Get a stop",
+        "description": "Returns a stop with its platforms and the routes that call there.",
+        "tags": [
+          "Stops"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StopId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stop.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/stops/{stop}/departures": {
+      "get": {
+        "operationId": "getDepartures",
+        "summary": "Get departures",
+        "description": "Returns the next scheduled departures from a stop, in UK local time. Trams that terminate at the stop are not included.",
+        "tags": [
+          "Stops"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/StopId"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of departures.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "within",
+            "in": "query",
+            "description": "Only include departures within this many minutes.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 120
+            }
+          },
+          {
+            "name": "route",
+            "in": "query",
+            "description": "Only include departures on this line, e.g. `purple`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "description": "Start time as an ISO 8601 date-time, e.g. `2026-10-19T08:00:00+01:00`. Defaults to now.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upcoming scheduled departures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "stop",
+                    "from",
+                    "realtime",
+                    "departures"
+                  ],
+                  "properties": {
+                    "stop": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "The time departures are listed from."
+                    },
+                    "realtime": {
+                      "type": "boolean",
+                      "const": false,
+                      "description": "Always false: times come from the timetable."
+                    },
+                    "departures": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Departure"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/routes": {
+      "get": {
+        "operationId": "listRoutes",
+        "summary": "List routes",
+        "description": "Returns every Metrolink route in the timetable.",
+        "tags": [
+          "Routes"
+        ],
+        "responses": {
+          "200": {
+            "description": "All routes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "count",
+                    "routes"
+                  ],
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "routes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Route"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/routes/{route}": {
+      "get": {
+        "operationId": "getRoute",
+        "summary": "Get a route",
+        "description": "Returns a route with the ordered list of stops it calls at in each direction.",
+        "tags": [
+          "Routes"
+        ],
+        "parameters": [
+          {
+            "name": "route",
+            "in": "path",
+            "required": true,
+            "description": "Line ID (e.g. `purple-line` or just `purple`) or a GTFS route_id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The route.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "Get status",
+        "description": "Health check and timetable version. Does not need an API key.",
+        "tags": [
+          "Status"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "realtime",
+                    "timetable"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    },
+                    "realtime": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "timetable": {
+                      "type": "object",
+                      "properties": {
+                        "generatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "When the timetable was last imported."
+                        },
+                        "feedVersion": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "validFrom": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "YYYYMMDD"
+                        },
+                        "validTo": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "YYYYMMDD"
+                        },
+                        "stops": {
+                          "type": "integer"
+                        },
+                        "routes": {
+                          "type": "integer"
+                        },
+                        "trips": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "journeyTimetable": {
+                      "type": "object",
+                      "description": "The timetable the journey planner uses",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "to": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "builtAt": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getSpec",
+        "summary": "Get this spec",
+        "tags": [
+          "Status"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "This OpenAPI document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Your API key."
+      }
+    },
+    "parameters": {
+      "StopId": {
+        "name": "stop",
+        "in": "path",
+        "required": true,
+        "description": "Stop ID (a slug such as `piccadilly`) or the GTFS ID of one of its platforms.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "piccadilly"
+      }
+    },
+    "schemas": {
+      "Stop": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "lat",
+          "lon",
+          "routes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "piccadilly"
+          },
+          "name": {
+            "type": "string",
+            "example": "Piccadilly"
+          },
+          "lat": {
+            "type": "number",
+            "example": 53.4775
+          },
+          "lon": {
+            "type": "number",
+            "example": -2.2309
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "IDs of routes calling at this stop."
+          },
+          "distanceMetres": {
+            "type": "integer",
+            "description": "Only present when `lat` and `lon` were given."
+          }
+        }
+      },
+      "StopDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Stop"
+          },
+          {
+            "type": "object",
+            "required": [
+              "platforms"
+            ],
+            "properties": {
+              "platforms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "lat",
+                    "lon"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "GTFS stop_id of the platform."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Platform letter or number, when published."
+                    },
+                    "lat": {
+                      "type": "number"
+                    },
+                    "lon": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Route": {
+        "type": "object",
+        "required": [
+          "id",
+          "mode",
+          "name",
+          "longName"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Slug of the line name.",
+            "example": "purple-line"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "tram",
+              "bus"
+            ],
+            "description": "`bus` for rail replacement buses run by Metrolink."
+          },
+          "name": {
+            "type": "string",
+            "example": "Purple Line"
+          },
+          "longName": {
+            "type": "string"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "#7B2082"
+          },
+          "textColor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "#FFFFFF"
+          }
+        }
+      },
+      "RouteDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Route"
+          },
+          {
+            "type": "object",
+            "required": [
+              "patterns"
+            ],
+            "properties": {
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "direction",
+                    "destination",
+                    "stops"
+                  ],
+                  "properties": {
+                    "direction": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "destination": {
+                      "type": "string"
+                    },
+                    "stops": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Stop"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Departure": {
+        "type": "object",
+        "required": [
+          "tripId",
+          "route",
+          "destination",
+          "platform",
+          "serviceDate",
+          "scheduledArrival",
+          "scheduledDeparture",
+          "minutesUntilDeparture"
+        ],
+        "properties": {
+          "tripId": {
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/Route"
+          },
+          "destination": {
+            "type": "string",
+            "example": "Etihad Campus"
+          },
+          "platform": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "serviceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Timetable day this trip belongs to; after midnight it is the previous day."
+          },
+          "scheduledArrival": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-10-19T08:00:00+01:00"
+          },
+          "scheduledDeparture": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-10-19T08:00:00+01:00"
+          },
+          "minutesUntilDeparture": {
+            "type": "integer",
+            "example": 5
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ParkAndRide": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "stop",
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "examples": [
+              "whitefield"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "stop": {
+            "type": "string",
+            "description": "Metrolink stop name"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "spaces": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unofficial": {
+            "type": "boolean",
+            "description": "Not an official TfGM park and ride site"
+          },
+          "fullBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:MM on weekdays after which the car park is usually full"
+          }
+        }
+      },
+      "JourneyOption": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "totalMins",
+          "cost",
+          "tags"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "park_ride",
+              "drive"
+            ]
+          },
+          "stop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Park and ride id (see /api/v1/park-and-rides)"
+          },
+          "name": {
+            "type": "string"
+          },
+          "totalMins": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Door to door; null when no suitable tram runs"
+          },
+          "driveMins": {
+            "type": "integer"
+          },
+          "km": {
+            "type": "number"
+          },
+          "parkMins": {
+            "type": "integer"
+          },
+          "walkMins": {
+            "type": "integer"
+          },
+          "arriveAtStop": {
+            "type": "string",
+            "description": "HH:MM the car arrives"
+          },
+          "score": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Minutes plus cost at \u00a330 an hour; lower is better"
+          },
+          "noTrams": {
+            "type": "boolean"
+          },
+          "parkingFull": {
+            "type": "boolean"
+          },
+          "estimated": {
+            "type": "boolean"
+          },
+          "cost": {
+            "type": "object",
+            "properties": {
+              "fuel": {
+                "type": "number"
+              },
+              "tram": {
+                "type": "number"
+              },
+              "parking": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              },
+              "zones": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "description": "Pounds for a return day"
+          },
+          "tram": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The tram leg: where to board and alight, wait, tram and walk minutes and the next departures"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "best",
+                "fastest",
+                "cheapest"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "A parameter is invalid.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The API key is missing or not recognised.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The stop or route does not exist.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many requests for this API key.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds until you can retry.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "X-RateLimit-Limit": {
+            "description": "Requests allowed per minute.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "X-RateLimit-Remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "X-RateLimit-Reset": {
+            "description": "Unix time (seconds) when the window resets.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "API keys can't be checked right now, or aren't set up on this server.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}
