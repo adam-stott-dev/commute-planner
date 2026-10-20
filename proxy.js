@@ -38,7 +38,8 @@ export async function proxy(request) {
     return NextResponse.redirect(url);
   }
   if (!HAS_DB) {
-    // No-database mode has no sign-in: send the sign-in pages to the app itself.
+    // No sign-in without Supabase: send the sign-in pages to the app itself (which says it isn't open yet when
+    // deployed without a database).
     const path = request.nextUrl.pathname;
     if (path === "/login" || path.startsWith("/auth/")) return NextResponse.redirect(new URL("/", request.url));
     return NextResponse.next();

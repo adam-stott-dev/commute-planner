@@ -40,8 +40,8 @@ Leave the Supabase variables unset and the app runs with just `TOMTOM_API_KEY`: 
 its own home, routes and live checks in local storage. Live checks run while the page is open (see below); the background
 job, plans and history across devices need Supabase. Setting the Supabase variables (and redeploying) switches the
 accounts version back on. In this mode there are no accounts, so the API lets the app's own pages through unsigned
-(other callers still need a key, and keys need Supabase). It's meant for local development: deployed, the app should
-run with Supabase so everyone signs in.
+(other callers still need a key, and keys need Supabase). It's for local development (`npm run dev`): a deployed build
+without Supabase shows "Not open yet" and the API answers nobody, unless you set `ALLOW_NO_DATABASE=1` on purpose.
 
 ## Setup
 
