@@ -28,6 +28,10 @@ Multi-user commute planner for Greater Manchester (working name; shortlisted bra
   connect this repo to a new Vercel project, add env vars, deploy preview, fix build issues.
 - Timetable data (lib/engine/timetable-data.js) is rebuilt every Monday by the "Refresh tram timetable" GitHub Action
   (pushes to main after tests). Manual rebuild: scripts/build_timetable.py with a fresh TfGM GTFS zip.
+- One API (/api/v1, Oct 2026), merged from the tfgm-metrolink-api repo (ported to plain JS). The app's frontend uses
+  it too: signed-in people from the app's own pages (cookie + same-origin), or an API key; /me is app-only. Keys:
+  migration 0002, self-serve on /docs/api-keys (Fumadocs, same magic link), 1 per account unless an admin raises
+  api_accounts.max_keys; per-key minute/day limits, much lower for TomTom endpoints (/places). /journeys never calls TomTom.
 - Live tram times: not possible for now. TfGM closed its developer portal (Oct 2026); existing API keys still work but
   no new ones are issued, and Adam has none. Closed PR #3 holds a working implementation (TFGM_API_KEY) if that changes.
 

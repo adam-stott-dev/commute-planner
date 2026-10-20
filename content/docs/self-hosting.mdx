@@ -1,0 +1,65 @@
+---
+title: Self-hosting
+description: How the API is deployed and configured.
+---
+
+The API is part of the Commute Planner, a single Next.js app on Vercel: the planner, the API and these docs
+deploy together from [adam-stott-dev/commuter](https://github.com/adam-stott-dev/commuter).
+
+## Deploy
+
+1. Import the repository into Vercel. The default build works: `npm run build` downloads the GTFS timetable,
+   builds `data/metrolink.json`, then runs `next build`. If TfGM's download fails, the build fails and the
+   previous deployment keeps serving.
+2. In Supabase, run `supabase/migrations/0001_init.sql`, `0002_api_keys.sql` and `0003_auto_routes.sql`, in that order, in the SQL editor.
+3. Set the environment variables below (the Vercel Supabase integration adds the first three) and redeploy.
+
+## Environment variables
+
+| Variable | Description |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Sign-in for the app and the API keys page. `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` also works. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Checks keys and counts usage. Server only. `SUPABASE_SECRET_KEY` also works. |
+| `TOMTOM_API_KEY` | Live traffic and address search. |
+| `GTFS_URL` | Optional: override the timetable download URL. |
+
+Without Supabase, the app runs without accounts and the API refuses key requests (503) once deployed.
+
+## Sign-in
+
+The app and the API keys page share one Supabase magic-link sign-in. In Supabase:
+
+- Auth → URL configuration: set the Site URL to your domain and add `https://YOUR-DOMAIN/**` to the redirect URLs.
+- Auth → Email templates → Magic link and Confirm signup (first-time emails use Confirm signup): point the link at
+
+```
+{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}
+```
+
+so links work when opened in another browser or a phone's mail app, and land back on the page they came from.
+
+## Keys and limits
+
+Each account can have 1 active key with the default limits. To change that for one person, edit their row in
+`api_accounts` (Table Editor): `max_keys`, and the limits their new keys get. To change one key, edit its row
+in `api_keys`.
+
+```sql
+update public.api_accounts set max_keys = 3, note = 'Partner' where user_id = '...';
+update public.api_keys set per_minute = 600, per_day = null where key_prefix = 'cmk_1a2b3c4d';  -- null = no daily limit
+select public.create_api_key('Partner name', 600);   -- a key not tied to an account; returns it once
+update public.api_keys set revoked_at = now() where key_prefix = 'cmk_1a2b3c4d';
+select * from public.api_key_usage;
+```
+
+## Local development
+
+```bash
+npm install
+npm run data        # download the timetable into data/metrolink.json
+npm run dev
+```
+
+To work offline, point `GTFS_FILE` at a downloaded GTFS zip: `GTFS_FILE=./gtfs.zip npm run data`.
+After changing `openapi.json`, run `npm run docs:generate` to rebuild the API reference pages.

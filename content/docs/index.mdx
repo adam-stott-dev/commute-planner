@@ -1,0 +1,43 @@
+---
+title: Introduction
+description: Greater Manchester journey planning and scheduled Metrolink tram times over a simple REST API.
+---
+
+The Commuter API is the engine behind the Commute Planner, open to your own apps. It does two things:
+
+- **Journeys:** every Metrolink park and ride plus driving all the way between two points in Greater Manchester,
+  ranked on time and cost.
+- **Metrolink:** stops, lines and the next scheduled departures from any stop.
+
+Tram times come from the official Greater Manchester timetable (GTFS). They don't use the TfGM live departures
+API, so the API keeps working without a TfGM key.
+
+<Callout type="warn" title="Scheduled times, estimated traffic">
+  Tram times are the published timetable, with no live delays or cancellations; every response says
+  `"realtime": false`. Journey drive times are estimates without live traffic.
+</Callout>
+
+## What you can do
+
+<Cards>
+  <Card title="Plan a journey" href="/docs/api/journeys/plan-journey">
+    Park and ride or drive, ranked best first, with the tram leg and the cost of each.
+  </Card>
+  <Card title="Next departures" href="/docs/api/stops/get-departures">
+    The next trams from any stop, with platform, destination and minutes to departure.
+  </Card>
+  <Card title="Find stops" href="/docs/api/stops/list-stops">
+    Search stops by name, or find the closest ones to a location.
+  </Card>
+  <Card title="Get an API key" href="/docs/api-keys">
+    Sign in with your email and create a key in a minute.
+  </Card>
+</Cards>
+
+## Base URL
+
+All endpoints live under `/api/v1` on this site, for example:
+
+```
+GET /api/v1/stops/piccadilly/departures
+```

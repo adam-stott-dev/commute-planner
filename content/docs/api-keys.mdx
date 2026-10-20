@@ -1,0 +1,15 @@
+---
+title: API keys
+description: Sign in with your email to create, see and revoke your API key.
+---
+
+Every endpoint except [`/api/v1/status`](/docs/api/status/get-status) needs a key. Sign in with a one-time link
+sent to your email (the same sign-in as the Commute Planner app), then create a key for your app.
+
+<ApiKeys />
+
+- Each account can have **1 active key**. If you need more, or higher limits, ask the API owner.
+- A key is shown **once**, when you create it. If you lose it, revoke it and make a new one.
+- Revoking a key stops it working straight away.
+- Keep keys out of public code where you can: anyone who sees a key can use it until you revoke it.
+- Signed in to the Commute Planner? The app itself doesn't need a key. Keys are for your own apps and scripts.

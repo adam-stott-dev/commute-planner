@@ -1,0 +1,17 @@
+// Each docs page as Markdown (the "Copy Markdown" button, and /docs/<page>.md through the proxy).
+import { notFound } from "next/navigation";
+import { docsLlms, source } from "@/lib/docs/source.js";
+import { getPageMarkdownUrl } from "@/lib/docs/shared.js";
+
+export const revalidate = false;
+
+export async function GET(_req, { params }) {
+  const { slug } = await params;
+  const page = source.getPage(slug?.slice(0, -1));
+  if (!page) notFound();
+  return new Response(await docsLlms.page(page), { headers: { "Content-Type": "text/markdown" } });
+}
+
+export function generateStaticParams() {
+  return source.getPages().map((page) => ({ lang: page.locale, slug: getPageMarkdownUrl(page).segments }));
+}
