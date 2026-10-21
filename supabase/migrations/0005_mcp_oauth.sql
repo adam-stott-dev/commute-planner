@@ -1,4 +1,4 @@
--- AI assistant connections (MCP over OAuth). Run once in the Supabase SQL editor after 0003.
+-- AI assistant connections (MCP over OAuth). Run once in the Supabase SQL editor after 0004 (it only builds on 0002).
 --
 -- When someone connects an assistant (Claude, ChatGPT, Cursor...) and approves it on /oauth/authorize, the
 -- assistant gets its own token: a row in api_keys with kind = 'mcp'. So it has the account's usual limits and

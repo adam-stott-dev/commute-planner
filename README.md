@@ -48,7 +48,7 @@ without Supabase shows "Not open yet" and the API answers nobody, unless you set
 ## Setup
 
 1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql`, then
-   `0002_api_keys.sql`, `0003_auto_routes.sql` and `0004_mcp_oauth.sql`, in that order, in the SQL editor.
+   `0002_api_keys.sql`, `0003_auto_routes.sql` and `0005_mcp_oauth.sql`, in that order, in the SQL editor.
    - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/**` to redirect URLs.
    - Auth → Email templates → Magic link **and** Confirm signup (first-time emails use this one): change the link to
      `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}` so links work when
@@ -87,7 +87,7 @@ only; protocol 2025-03-26 to 2026-07-28). Each tool call runs the matching `/api
 token, so it counts against that token's limits. `/me` isn't exposed. People connect from `/docs/mcp` (Add to
 Cursor / VS Code buttons, or paste the URL into Claude or ChatGPT) and sign in with the usual magic link: OAuth 2.1
 in `lib/server/oauth.js` (discovery under `/.well-known`, stateless dynamic client registration, PKCE, approve page
-at `/oauth/authorize`). Approving mints a token that is an `api_keys` row with `kind = 'mcp'` (migration 0004), with
+at `/oauth/authorize`). Approving mints a token that is an `api_keys` row with `kind = 'mcp'` (migration 0005), with
 the account's usual limits; it doesn't count towards the 1-key limit and is listed on `/docs/api-keys` to disconnect.
 API keys also work as bearer tokens (or `?api_key=`).
 

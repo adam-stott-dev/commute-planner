@@ -1,5 +1,5 @@
 // OAuth for the MCP server (lib/server/oauth.js): registration, the authorization request, codes and tokens.
-// Plain Node, no network; the database is a fake that behaves like oauth_exchange_code in migration 0004.
+// Plain Node, no network; the database is a fake that behaves like oauth_exchange_code in migration 0005.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
