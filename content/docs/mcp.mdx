@@ -1,70 +1,18 @@
 ---
-title: MCP server
-description: Use the API from Claude and other AI assistants over the Model Context Protocol.
+title: Connect an AI assistant
+description: Ask Claude, ChatGPT or your editor about trams and the best way into work.
 ---
 
-The API is also an [MCP](https://modelcontextprotocol.io) server, so an AI assistant can look up trams and plan
-journeys for you directly. It lives at:
+Commuter works with AI assistants that support [MCP](https://modelcontextprotocol.io), such as Claude, ChatGPT,
+Cursor and VS Code. Once it's connected you can ask things like *"When's the next tram from Piccadilly to
+Altrincham?"* or *"What's the best way from Bury to M2 5PD if I leave at 7:30?"*
 
-```
-https://YOUR-DOMAIN/api/mcp
-```
+You don't need an API key. The first time the assistant connects, it asks you to sign in with your email (the same
+one-time link as the Commute Planner) and to allow it.
 
-It uses the Streamable HTTP transport and works with clients on protocol versions `2025-03-26` to `2026-07-28`.
+<ConnectAi />
 
-## Your key
-
-The assistant uses **your API key**, with the same [limits](/docs/authentication#limits) as any other request:
-every tool call counts as one API request. The assistant can't make a key itself; you create one and give it to
-your MCP client once:
-
-1. Sign in on the [API keys](/docs/api-keys) page and create a key (call it something like "Claude").
-2. Straight after you create it, the page shows **Add to Cursor** and **Add to VS Code** buttons, plus ready-to-copy
-   setup for Claude Code, Claude and ChatGPT connectors, and other clients, all with your key filled in.
-   Or set the client up by hand, as below.
-
-Each account has one key, and a key is only shown once. If you already have one and didn't save it, revoke it and
-create a new one (anything using the old key will need the new one).
-
-Revoking the key on the API keys page cuts the assistant off straight away.
-
-## Setting up a client
-
-### Claude Code
-
-```bash
-claude mcp add --transport http commuter https://YOUR-DOMAIN/api/mcp \
-  --header "Authorization: Bearer YOUR_KEY"
-```
-
-### Clients with a JSON config (Cursor, VS Code, Windsurf and others)
-
-```json
-{
-  "mcpServers": {
-    "commuter": {
-      "type": "http",
-      "url": "https://YOUR-DOMAIN/api/mcp",
-      "headers": { "Authorization": "Bearer YOUR_KEY" }
-    }
-  }
-}
-```
-
-The exact file and key names vary a little between clients; the URL and header are what matter.
-
-### Clients that only take a URL
-
-Some clients, including custom connectors in Claude and ChatGPT, only let you enter a URL. Put the key in it:
-
-```
-https://YOUR-DOMAIN/api/mcp?api_key=YOUR_KEY
-```
-
-This works, but the key is then part of the URL, which can end up in logs and client settings. Prefer the header
-wherever you can, and revoke the key if the URL is ever shared.
-
-## Tools
+## What the assistant can do
 
 | Tool | What it does | API endpoint |
 | --- | --- | --- |
@@ -78,16 +26,35 @@ wherever you can, and revoke the key if the URL is ever shared.
 | `search_places` | Coordinates for an address or postcode | [Search places](/docs/api/journeys/search-places) |
 | `get_status` | Whether the API is up and which timetable it uses | [Status](/docs/api/status/get-status) |
 
-Each tool takes the same parameters as its endpoint and returns the same JSON. All of them only read data. The
-[Your account](/docs/api/your-account/get-dashboard) endpoints aren't available over MCP.
+It can only read timetable and journey information. It can't see or change your home, routes or anything else in
+your account. Tram times are the published timetable, not live, and drive times are estimates.
 
-<Callout type="warn" title="Address search has low limits">
-  `search_places` uses a paid maps service, so it's limited to 2 calls a minute and 50 a day per key by default.
-  The server tells assistants to call it only when they need coordinates they don't already have.
-</Callout>
+## Limits and disconnecting
 
-## Errors
+Each connected assistant gets the same [limits](/docs/authentication#limits) as an API key: every tool call counts as
+one request, and address search (`search_places`) is limited to 2 a minute and 50 a day. Connected assistants
+are listed on the [API keys](/docs/api-keys) page, where you can disconnect them. Connecting the same app again
+replaces its old connection.
 
-API errors, such as an unknown stop or a rate limit, come back as tool results marked as errors, with the same
-message the API would send, so the assistant can read them and try again. A missing or revoked key is answered with
-`401 Unauthorized`, which most clients show as needing authentication.
+## For developers
+
+The server is at `https://YOUR-DOMAIN/api/mcp`. It uses the Streamable HTTP transport (stateless, JSON responses)
+and works with clients on protocol versions `2025-03-26` to `2026-07-28`.
+
+**Signing in (OAuth 2.1):** a request without a token gets `401` with a `WWW-Authenticate` header pointing at
+`/.well-known/oauth-protected-resource`. Clients then use the authorization server metadata at
+`/.well-known/oauth-authorization-server`, register with dynamic client registration, and use the authorization code
+flow with PKCE (S256). Tokens don't expire; disconnecting revokes them.
+
+**With an API key instead:** send your [API key](/docs/api-keys) as a bearer token. For example, in Claude Code:
+
+```bash
+claude mcp add --transport http commuter https://YOUR-DOMAIN/api/mcp \
+  --header "Authorization: Bearer YOUR_KEY"
+```
+
+Clients that only take a URL can use `https://YOUR-DOMAIN/api/mcp?api_key=YOUR_KEY`, but then the key is part of the
+URL and can end up in logs, so prefer signing in.
+
+**Errors:** API errors, such as an unknown stop or a rate limit, come back as tool results marked as errors, with
+the same message the API would send. A missing, revoked or disconnected token gets `401`.

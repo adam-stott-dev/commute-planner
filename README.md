@@ -48,7 +48,7 @@ without Supabase shows "Not open yet" and the API answers nobody, unless you set
 ## Setup
 
 1. **Supabase:** create a project (London region). Run `supabase/migrations/0001_init.sql`, then
-   `0002_api_keys.sql`, then `0003_auto_routes.sql`, in the SQL editor.
+   `0002_api_keys.sql`, `0003_auto_routes.sql` and `0004_mcp_oauth.sql`, in that order, in the SQL editor.
    - Auth → URL configuration: set Site URL to the app's URL and add `https://<your-domain>/**` to redirect URLs.
    - Auth → Email templates → Magic link **and** Confirm signup (first-time emails use this one): change the link to
      `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}` so links work when
@@ -83,9 +83,13 @@ Default limits: 60 a minute and 5,000 a day, and for endpoints that call TomTom 
 Over a limit returns 429 with `Retry-After`.
 
 **MCP server** (`/api/mcp`, `lib/mcp`): the same tools for AI assistants over MCP (Streamable HTTP, stateless, JSON
-only; protocol 2025-03-26 to 2026-07-28). Callers send their API key as `Authorization: Bearer` (or `?api_key=` for
-clients that only take a URL). Each tool call runs the matching `/api/v1` handler with that key, so it counts against
-the key's limits. `/me` isn't exposed. Docs: `/docs/mcp`.
+only; protocol 2025-03-26 to 2026-07-28). Each tool call runs the matching `/api/v1` handler with the caller's
+token, so it counts against that token's limits. `/me` isn't exposed. People connect from `/docs/mcp` (Add to
+Cursor / VS Code buttons, or paste the URL into Claude or ChatGPT) and sign in with the usual magic link: OAuth 2.1
+in `lib/server/oauth.js` (discovery under `/.well-known`, stateless dynamic client registration, PKCE, approve page
+at `/oauth/authorize`). Approving mints a token that is an `api_keys` row with `kind = 'mcp'` (migration 0004), with
+the account's usual limits; it doesn't count towards the 1-key limit and is listed on `/docs/api-keys` to disconnect.
+API keys also work as bearer tokens (or `?api_key=`).
 
 **Caching:** `/status` and the spec are cached by Vercel's CDN. Other answers are cached only in the caller's
 browser (the CDN can't check keys or sign-in): stops and lines for an hour, departures for 30 seconds, journeys for

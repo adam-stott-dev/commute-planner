@@ -3,7 +3,6 @@
 // and revoke your own keys. All key work goes through /docs/account/keys on this site.
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser.js";
-import { mcpSetup } from "@/lib/mcp/links.js";
 
 const KEYS_URL = "/docs/account/keys";
 const field = "w-full rounded-lg border bg-fd-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-fd-ring";
@@ -85,6 +84,8 @@ function Keys({ email }) {
     return json;
   }
   const load = () => call("GET").then(setData).catch((e) => setError(e.message));
+  const apiKeys = data ? data.keys.filter((k) => k.kind !== "mcp") : [];
+  const assistants = data ? data.keys.filter((k) => k.kind === "mcp") : [];
   useEffect(() => { load(); }, [email]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function create(e) {
@@ -98,7 +99,8 @@ function Keys({ email }) {
     setBusy(false);
   }
   async function revoke(k) {
-    if (!window.confirm(`Revoke "${k.name}"? Apps using it will stop working straight away.`)) return;
+    const ask = k.kind === "mcp" ? `Disconnect "${k.name}"? It will stop working straight away.` : `Revoke "${k.name}"? Apps using it will stop working straight away.`;
+    if (!window.confirm(ask)) return;
     setBusy(true); setError(null);
     try { await call("DELETE", { id: k.id }); await load(); } catch (err) { setError(err.message); }
     setBusy(false);
@@ -121,21 +123,20 @@ function Keys({ email }) {
             <code className="flex-1 select-all break-all rounded-md border bg-fd-background px-3 py-2 text-xs">{created}</code>
             <button onClick={copy} className={quiet}>{copied ? "Copied" : "Copy"}</button>
           </div>
-          <ConnectAi apiKey={created} />
         </div>
       )}
 
-      {data && data.keys.length < data.maxKeys && <form onSubmit={create} className="flex flex-col gap-2 sm:flex-row">
+      {data && apiKeys.length < data.maxKeys && <form onSubmit={create} className="flex flex-col gap-2 sm:flex-row">
         <input required maxLength={80} placeholder="Key name, e.g. My departures board" value={name} onChange={(e) => setName(e.target.value)} className={field} aria-label="Key name" />
         <button type="submit" disabled={busy} className={button}>Create key</button>
       </form>}
       {error && <p className="text-sm text-fd-error">{error}</p>}
 
       {!data ? <p className="text-sm text-fd-muted-foreground">Loading your keys…</p>
-        : !data.keys.length ? <p className="text-sm text-fd-muted-foreground">You don't have any keys yet.</p>
+        : !apiKeys.length ? <p className="text-sm text-fd-muted-foreground">You don't have any keys yet. Connecting an AI assistant? It doesn't need one: see <a href="/docs/mcp" className="underline">MCP server</a>.</p>
         : (
           <ul className="flex flex-col divide-y rounded-lg border">
-            {data.keys.map((k) => (
+            {apiKeys.map((k) => (
               <li key={k.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 text-sm">
                   <p className="font-medium">{k.name} <code className="ml-1 text-xs text-fd-muted-foreground">{k.key_prefix}…</code></p>
@@ -154,45 +155,26 @@ function Keys({ email }) {
       {data && <p className="text-xs text-fd-muted-foreground">
         Your account can have {data.maxKeys} active key{data.maxKeys === 1 ? "" : "s"}. Need more, or higher limits? Ask the API owner.
       </p>}
+
+      {assistants.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">Connected AI assistants</p>
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {assistants.map((k) => (
+              <li key={k.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 text-sm">
+                  <p className="font-medium">{k.name}</p>
+                  <p className="text-xs text-fd-muted-foreground">
+                    Connected {fmt(k.created_at)} · {k.today} requests today · last used {fmt(k.last_used_at)}
+                  </p>
+                </div>
+                <button onClick={() => revoke(k)} disabled={busy} className={quiet}>Disconnect</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
 
-// Set up the MCP server (/docs/mcp) in an AI client with the key just created, while it's still on screen.
-function ConnectAi({ apiKey }) {
-  const s = mcpSetup(window.location.origin, apiKey);
-  return (
-    <div className="mt-4 flex flex-col gap-3 border-t pt-4">
-      <div>
-        <p className="text-sm font-medium">Use it from an AI assistant</p>
-        <p className="text-xs text-fd-muted-foreground">These set up the <a href="/docs/mcp" className="underline">MCP server</a> with this key. Each tool call the assistant makes counts against the key's limits.</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <a href={s.cursor} className={quiet}>Add to Cursor</a>
-        <a href={s.vscode} className={quiet}>Add to VS Code</a>
-      </div>
-      <CopyRow label="Claude Code: run this in a terminal" value={s.claudeCode} />
-      <CopyRow label="Claude or ChatGPT: add a custom connector with this URL" value={s.urlWithKey} hint="The key is part of this URL, so keep it private." />
-      <CopyRow label="Other MCP clients: add this to their config" value={s.json} pre />
-    </div>
-  );
-}
-
-function CopyRow({ label, value, hint, pre }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try { await navigator.clipboard.writeText(value); setCopied(true); } catch { /* still selectable */ }
-  }
-  return (
-    <div>
-      <p className="mb-1 text-xs font-medium">{label}</p>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-        {pre
-          ? <pre className="max-h-56 flex-1 select-all overflow-auto rounded-md border bg-fd-background px-3 py-2 text-xs">{value}</pre>
-          : <code className="flex-1 select-all break-all rounded-md border bg-fd-background px-3 py-2 text-xs">{value}</code>}
-        <button onClick={copy} className={quiet}>{copied ? "Copied" : "Copy"}</button>
-      </div>
-      {hint && <p className="mt-1 text-xs text-fd-muted-foreground">{hint}</p>}
-    </div>
-  );
-}

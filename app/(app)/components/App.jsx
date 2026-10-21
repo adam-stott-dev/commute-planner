@@ -188,6 +188,7 @@ function Header({ email, onSettings }) {
       {onSettings && (
         <nav>
           <button className="ghost sm" onClick={onSettings}>Settings</button>
+          <button className="ghost sm" onClick={() => { window.location.href = "/docs/mcp"; }} title="Connect Claude, ChatGPT or another AI assistant">Use with AI</button>
           {email && <form action="/auth/signout" method="post" onSubmit={store.forgetRefresh}><button className="ghost sm" title={email}>Sign out</button></form>}
         </nav>
       )}

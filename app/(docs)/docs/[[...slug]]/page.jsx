@@ -7,6 +7,7 @@ import { OpenAPIPage } from "@/lib/docs/api-page.jsx";
 import { openapi } from "@/lib/docs/openapi.js";
 import { getPageImageUrl, getPageMarkdownUrl, gitConfig } from "@/lib/docs/shared.js";
 import { ApiKeys } from "@/lib/docs/api-keys.jsx";
+import { ConnectAi } from "@/lib/docs/mcp-connect.jsx";
 import { keyStoreConfig } from "@/lib/server/api-keys.js";
 import { HAS_DB } from "@/lib/supabase/env.js";
 
@@ -35,6 +36,7 @@ export default async function Page(props) {
             a: createRelativeLink(source, page),
             // Needs Supabase sign-in and the key store, as set when the page is built.
             ApiKeys: () => <ApiKeys enabled={HAS_DB && !!keyStoreConfig()} />,
+            ConnectAi,
             OpenAPIPage: async (p) => <OpenAPIPage {...await openapi.preloadOpenAPIPage(page)} {...p} />,
           })}
         />

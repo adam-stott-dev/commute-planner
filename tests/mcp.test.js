@@ -110,7 +110,7 @@ test("auth: bearer, X-API-Key or ?api_key=; none gets 401 with a Bearer challeng
   assert.equal(apiKeyFrom(new Request("https://x.test/api/mcp?api_key=ghi")), "ghi");
   const res = await handleMcp(post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "" }), fakeApi());
   assert.equal(res.status, 401);
-  assert.match(res.headers.get("www-authenticate"), /^Bearer /);
+  assert.match(res.headers.get("www-authenticate"), /^Bearer .*resource_metadata="https:\/\/example\.test\/\.well-known\/oauth-protected-resource\/api\/mcp"/);
   // Without a key store (local development) no key is needed
   const open = await handleMcp(post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "" }), { ...fakeApi(), needKey: false });
   assert.equal(open.status, 200);
@@ -184,13 +184,17 @@ test("every tool's request names a handler the route wires up", () => {
   }
 });
 
-test("setup links carry the server URL and the key", async () => {
+test("setup links: just the URL (the client signs in), or with a key", async () => {
   const { mcpSetup } = await import("../lib/mcp/links.js");
-  const s = mcpSetup("https://example.test", "ck_abc+/=");
-  const cursor = new URL(s.cursor);
+  const url = "https://example.test/api/mcp";
+  const open = mcpSetup("https://example.test");
+  const cursor = new URL(open.cursor);
   assert.equal(cursor.searchParams.get("name"), "commuter");
-  assert.deepEqual(JSON.parse(atob(cursor.searchParams.get("config"))), { url: "https://example.test/api/mcp", headers: { Authorization: "Bearer ck_abc+/=" } });
-  assert.deepEqual(JSON.parse(decodeURIComponent(s.vscode.slice("vscode:mcp/install?".length))), { name: "commuter", type: "http", url: "https://example.test/api/mcp", headers: { Authorization: "Bearer ck_abc+/=" } });
-  assert.equal(new URL(s.urlWithKey).searchParams.get("api_key"), "ck_abc+/=");
-  assert.match(s.claudeCode, /^claude mcp add --transport http commuter https:\/\/example\.test\/api\/mcp --header "Authorization: Bearer ck_abc\+\/="$/);
+  assert.deepEqual(JSON.parse(atob(cursor.searchParams.get("config"))), { url });
+  assert.deepEqual(JSON.parse(decodeURIComponent(open.vscode.slice("vscode:mcp/install?".length))), { name: "commuter", type: "http", url });
+  assert.equal(open.claudeCode, `claude mcp add --transport http commuter ${url}`);
+
+  const keyed = mcpSetup("https://example.test", "ck_abc+/=");
+  assert.deepEqual(JSON.parse(atob(new URL(keyed.cursor).searchParams.get("config"))), { url, headers: { Authorization: "Bearer ck_abc+/=" } });
+  assert.match(keyed.claudeCode, / --header "Authorization: Bearer ck_abc\+\/="$/);
 });

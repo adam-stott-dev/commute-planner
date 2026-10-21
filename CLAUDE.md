@@ -32,8 +32,9 @@ Multi-user commute planner for Greater Manchester (working name; shortlisted bra
   it too: signed-in people from the app's own pages (cookie + same-origin), or an API key; /me is app-only. Keys:
   migration 0002, self-serve on /docs/api-keys (Fumadocs, same magic link), 1 per account unless an admin raises
   api_accounts.max_keys; per-key minute/day limits, much lower for TomTom endpoints (/places). /journeys never calls TomTom.
-- MCP server at /api/mcp (Oct 2026): the public /api/v1 tools for AI assistants, using the caller's API key as a bearer
-  token (same limits). OAuth sign-in for MCP clients not built yet (proposal in the MCP PR).
+- MCP server at /api/mcp (Oct 2026): the public /api/v1 tools for AI assistants, for everyone, not just API users.
+  People sign in with the magic link through our own OAuth 2.1 server (lib/server/oauth.js, migration 0004); each
+  connection is a `kind = 'mcp'` api_keys row with normal limits. Setup buttons on /docs/mcp; "Use with AI" in the app.
 - Live tram times: not possible for now. TfGM closed its developer portal (Oct 2026); existing API keys still work but
   no new ones are issued, and Adam has none. Closed PR #3 holds a working implementation (TFGM_API_KEY) if that changes.
 
