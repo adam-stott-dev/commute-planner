@@ -150,6 +150,10 @@ label, .label { display: block; font-size: .85rem; font-weight: 550; color: var(
 .legs .extra { color: var(--muted); }
 .delay { color: var(--warn); }
 .costline { font-size: .82rem; color: var(--muted); margin-top: 6px; }
+/* The trip home, under the morning journey */
+.back { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.back-head { font-size: .84rem; color: var(--ink-2); margin-bottom: 6px; }
+.back-head .extra { color: var(--muted); }
 
 /* Details panel */
 .details { border-top: 1px solid var(--line); padding: 14px 16px 16px; }

@@ -17,6 +17,11 @@ export const PATCH = apiRoute(async (request, ctx, { local, supabase }) => {
     delete patch.paused_by_user;
     ({ data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id"));
   }
+  // Before migration 0006 there are no return_from/return_to columns: save the rest.
+  if (error && /return_(from|to)/.test(String(error.message))) {
+    delete patch.return_from; delete patch.return_to;
+    ({ data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id"));
+  }
   if (error) return routeError(error);
   if (!data.length) return apiError(404, "route_not_found", "Route not found.");
   return apiJson({ saved: true });

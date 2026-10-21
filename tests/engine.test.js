@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { suggest, londonDate, routeJourney } from "../lib/engine/journey.js";
-import { fare, stopIndex, tramLeg, timetableInfo } from "../lib/engine/tram.js";
+import { fare, stopIndex, tramLeg, tramBack, dayFare, timetableInfo } from "../lib/engine/tram.js";
 import * as C from "../lib/server/core.js";
 
 const home = { lat: 53.610138, lon: -2.287132 }, work = { lat: 53.477953, lon: -2.25642 };
@@ -95,4 +95,51 @@ test("dashboard uses a recent live reading, otherwise an estimate", () => {
   const est = C.dashboard({ routes: [route], profile, recent: [{ ...live, flags: "e" }], now })[0];
   assert.equal(est.live, false);
   assert.equal(est.journey.estimated, true);
+});
+
+test("the tram home goes back to the stop where the car is", () => {
+  const t = tramBack(work, "Whitefield", "2026-10-16", 5, 17 * 60 + 30);
+  assert.equal(t.mode, "tram");
+  assert.equal(t.alight, "Whitefield");
+  assert.equal(t.from, "Deansgate-Castlefield");
+  assert.ok(t.departures.length > 0 && t.departures.every((d) => d.time >= "17:30"));
+  assert.ok(t.walkMins + t.waitMins + t.tramMins > 0);
+});
+
+test("one daily cap covers both trips", () => {
+  assert.deepEqual(dayFare({ zones: "1-2" }, { zones: "1-3" }), { price: 6.1, zones: "1-3" });
+  assert.deepEqual(dayFare({ zones: "2-3" }, null), { price: 3.5, zones: "2-3" });
+});
+
+test("suggestions with a trip home count both ways", () => {
+  const now = londonDate("2026-10-16", 450), backAt = londonDate("2026-10-16", 17 * 60 + 30);
+  const s = suggest({ home, dest: work, now, parkingCost: 9, backAt });
+  const wf = s.find((o) => o.stop_id === "whitefield");
+  assert.equal(wf.return.tram.alight, "Whitefield");
+  assert.equal(wf.return.leaveAt, "17:30");
+  assert.equal(wf.dayMins, wf.totalMins + wf.return.totalMins);
+  assert.ok(wf.score >= wf.dayMins);
+  const dr = s.find((o) => o.kind === "drive");
+  assert.equal(dr.return.tram, undefined);
+  assert.equal(dr.return.totalMins, dr.return.walkMins + dr.return.parkMins + dr.return.driveMins);
+  assert.equal(dr.cost.parking, 9); // parking is per day, not per trip
+  for (let i = 1; i < s.length; i++) if (!s[i].noTrams && !s[i].noReturn && !s[i].parkingFull && !s[i - 1].noTrams && !s[i - 1].parkingFull) assert.ok(s[i - 1].score <= s[i].score);
+});
+
+test("the trip home sets off in the route's home window", () => {
+  const r = { days: [1, 2, 3, 4, 5], return_from: "17:00:00", return_to: "18:00:00" };
+  const at = (d, m) => C.returnTime(r, londonDate(d, m)).toISOString();
+  assert.equal(at("2026-10-16", 7 * 60), "2026-10-16T16:00:00.000Z"); // morning: today at 17:00 (BST)
+  assert.equal(at("2026-10-16", 17 * 60 + 20), londonDate("2026-10-16", 17 * 60 + 20).toISOString()); // inside: now
+  assert.equal(at("2026-10-16", 19 * 60), "2026-10-19T16:00:00.000Z"); // Friday evening: Monday
+  assert.equal(C.returnTime({ days: [1, 2, 3, 4, 5] }, londonDate("2026-10-27", 9 * 60)).toISOString(), "2026-10-27T17:00:00.000Z"); // default 17:00, GMT
+});
+
+test("dashboard estimates include the trip home", () => {
+  const profile = { home_lat: home.lat, home_lon: home.lon, mpg: 30 };
+  const route = { id: "a", mode: "park_ride", stop_id: "whitefield", dest_lat: work.lat, dest_lon: work.lon, days: [1, 2, 3, 4, 5], return_from: "17:30" };
+  const j = C.dashboard({ routes: [route], profile, recent: [], now: londonDate("2026-10-16", 450) })[0].journey;
+  assert.equal(j.return.leaveAt, "17:30");
+  assert.equal(j.return.tram.alight, "Whitefield");
+  assert.ok(j.return.homeAt > "17:30");
 });

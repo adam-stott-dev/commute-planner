@@ -154,6 +154,11 @@ function Dashboard() {
           Tram times come from TfGM's timetable ({status.timetable?.from} to {status.timetable?.to}). The wait is half the gap between
           suitable trams, and you get off at whichever stop is quickest to walk from. Costs are fuel at your mpg plus the Metrolink contactless daily cap, or parking if you drive.
         </p>
+        <p>
+          The trip home is an estimate for leaving at the start of each route's home window (or now, inside it): walk to
+          whichever stop is quickest, a direct tram back to the park and ride where you left the car, then drive home
+          without live traffic. Ranking and the daily fare count both trips.
+        </p>
         {local && (
           <p>
             Your home and routes are saved in this browser only. Live checks run while this page is open; automatic
@@ -207,11 +212,12 @@ function groupByDest(items) {
 }
 
 function DestGroup({ group, onEdit }) {
-  const usable = group.items.filter((i) => i.journey && i.journey.totalMins != null && !i.journey.parkingFull);
+  const usable = group.items.filter((i) => i.journey && i.journey.totalMins != null && !i.journey.parkingFull && !i.journey.noReturn);
   const best = usable[0]?.route.id;
-  const fastest = usable.reduce((a, b) => (!a || b.journey.totalMins < a.journey.totalMins ? b : a), null)?.route.id;
+  const both = (j) => j.dayMins ?? j.totalMins; // there and back when the trip home is known
+  const fastest = usable.reduce((a, b) => (!a || both(b.journey) < both(a.journey) ? b : a), null)?.route.id;
   const cheapest = usable.reduce((a, b) => (!a || b.journey.cost.total < a.journey.cost.total ? b : a), null)?.route.id;
-  const max = Math.max(1, ...usable.map((i) => i.journey.totalMins));
+  const max = Math.max(1, ...usable.flatMap((i) => [i.journey.totalMins, i.journey.return?.totalMins || 0]));
   return (
     <section className="group">
       <div className="group-head">
@@ -244,16 +250,25 @@ function RouteCard({ item, tags, max, onEdit }) {
     t && ["seg-tram", "Tram", t.tramMins, <span className="extra" key="to"> to {t.alight}</span>],
     ["seg-walk", "Walk", t ? t.walkMins : j.walkMins || 0, null],
   ].filter(Boolean);
+  const back = j?.return;
+  const bt = back?.tram?.from ? back.tram : null;
+  const backLegs = !back || back.totalMins == null ? [] : [
+    ["seg-walk", "Walk", bt ? bt.walkMins : back.walkMins || 0, bt ? <span className="extra"> to {bt.from}</span> : null],
+    bt && ["seg-wait", "Wait", bt.waitMins, <span className="extra" key="w"> (every {bt.headwayMins})</span>],
+    bt && ["seg-tram", "Tram", bt.tramMins, <span className="extra" key="to"> to {bt.alight}</span>],
+    ["seg-drive", "Drive home", back.parkMins + back.driveMins, null],
+  ].filter(Boolean);
   return (
     <article className={`card route${tags.some((x) => x[1] === "Best") ? " best" : ""}${!route.active ? " dim" : ""}`}>
       <div className="route-main">
         <div>
           <span className="name">{route.mode === "drive" ? "Drive all the way" : `Park at ${name}`}</span>
           {!!tags.length && <span className="tags">{tags.map(([c, l]) => <span key={l} className={`tag ${c}`}>{l}</span>)}</span>}
-          <div className="meta">Leave {hhmm(route.leave_from)}–{hhmm(route.leave_to)} · {daysText(route.days)} · {route.active ? (local ? "live checks on" : "automatic") : "paused"}</div>
+          <div className="meta">Leave {hhmm(route.leave_from)}–{hhmm(route.leave_to)}{route.return_from ? `, back ${hhmm(route.return_from)}–${hhmm(route.return_to)}` : ""} · {daysText(route.days)} · {route.active ? (local ? "live checks on" : "automatic") : "paused"}</div>
         </div>
         <div className="figure">
           <div className="total">{j?.totalMins ?? "–"}<small>min</small></div>
+          {back?.totalMins != null && <div className="cost">{back.totalMins} min back</div>}
           {j?.cost && <div className="cost">{money(j.cost.total)} a day</div>}
         </div>
       </div>
@@ -270,6 +285,19 @@ function RouteCard({ item, tags, max, onEdit }) {
           </>
         )}
         {j && j.totalMins == null && <div className="legs">Drive {j.driveMins} min · {j.noTrams ? "no trams around this time" : "no tram time available"}</div>}
+        {backLegs.length > 0 && (
+          <div className="back">
+            <div className="back-head">Home, leaving at {back.leaveAt}: {back.totalMins} min, home by {back.homeAt} <span className="extra">(estimate)</span></div>
+            <div className="bar" aria-hidden="true">
+              {backLegs.map(([c, l, m]) => <span key={l} className={c} style={{ width: pct(m) }} />)}
+              <span className="rest" />
+            </div>
+            <div className="legs">
+              {backLegs.map(([c, l, m, extra]) => <span key={l}><i className={c} />{l} {m} min{extra}</span>)}
+            </div>
+          </div>
+        )}
+        {j?.noReturn && <div className="warn-text">No direct tram back to {name} around {back?.leaveAt}, so your car would be stranded</div>}
         {!j && <div className="muted small">Add your home address to see times.</div>}
         {j?.cost && (
           <div className="costline">
@@ -277,7 +305,7 @@ function RouteCard({ item, tags, max, onEdit }) {
           </div>
         )}
         {j?.parkingFull && <div className="warn-text">Car park likely full by {j.parkingFullBy} on weekdays</div>}
-        {t?.borrowed && <div className="warn-text">Tram times are from an earlier week (timetable needs updating)</div>}
+        {(t?.borrowed || bt?.borrowed) && <div className="warn-text">Tram times are from an earlier week (timetable needs updating)</div>}
       </div>
       {open && <Details route={route} journey={j} />}
       <div className="route-foot">
@@ -302,6 +330,7 @@ function Details({ route, journey }) {
     req.then(setH).catch((e) => setH({ error: e.message }));
   }, [route.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = journey?.tram?.departures ? journey.tram : null;
+  const b = journey?.return?.tram?.departures?.length ? journey.return.tram : null;
   return (
     <div className="details">
       {t && (
@@ -313,6 +342,20 @@ function Details({ route, journey }) {
                 <strong>{d.time}</strong>
                 <span className="line"><span className="dot" style={{ background: d.colour }} /><span>{d.line} <span className="muted">to {d.to}</span></span></span>
                 <span className="muted">{d.alight} · {d.tramMins} min</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {b && (
+        <>
+          <h3>Trams back to {b.alight} from {b.from}, after {journey.return.leaveAt}</h3>
+          <div>
+            {b.departures.map((d, i) => (
+              <div className="dep" key={i}>
+                <strong>{d.time}</strong>
+                <span className="line"><span className="dot" style={{ background: d.colour }} /><span>{d.line} <span className="muted">to {d.to}</span></span></span>
+                <span className="muted">{d.tramMins} min</span>
               </div>
             ))}
           </div>
@@ -434,6 +477,8 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
   const [dest, setDest] = useState(null);
   const [from, setFrom] = useState("07:00");
   const [to, setTo] = useState("08:30");
+  const [backFrom, setBackFrom] = useState(EXTRAS.returnFrom);
+  const [backTo, setBackTo] = useState(EXTRAS.returnTo);
   const [days, setDays] = useState([1, 2, 3, 4, 5]);
   const [parking, setParking] = useState("0");
   const [opts, setOpts] = useState(null);
@@ -448,7 +493,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
     setState({ busy: true, error: null });
     try {
       const p = status.profile;
-      const q = new URLSearchParams({ from: `${p.home_lat},${p.home_lon}`, to: `${dest.lat},${dest.lon}`, leave: from, days: days.join(","), parking: String(Number(parking) || 0), mpg: String(p.mpg || 30) });
+      const q = new URLSearchParams({ from: `${p.home_lat},${p.home_lon}`, to: `${dest.lat},${dest.lon}`, leave: from, return: backFrom, days: days.join(","), parking: String(Number(parking) || 0), mpg: String(p.mpg || 30) });
       const r = await api(`/journeys?${q}`);
       setOpts(r.options);
       setChosen(r.options.filter((o) => o.totalMins != null && !o.parkingFull).slice(0, Math.max(1, Math.min(slots, 2))).map(optKey));
@@ -461,7 +506,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
       dest_label: dest.label, dest_lat: dest.lat, dest_lon: dest.lon,
       mode: o.kind === "drive" ? "drive" : "park_ride", stop_id: o.kind === "drive" ? null : o.stop_id,
       parking_cost: o.kind === "drive" ? Number(parking) || 0 : 0,
-      leave_from: from, leave_to: to, days, active: i < slots,
+      leave_from: from, leave_to: to, return_from: backFrom, return_to: backTo, days, active: i < slots,
     }));
     if (local) {
       try { store.addRoutes(rows, status.maxRoutes); return onSaved(); }
@@ -469,7 +514,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
     }
     try { await post("/me/routes", { routes: rows }); onSaved(); } catch (e) { setState({ busy: false, error: friendly(e) }); }
   }
-  const valid = dest && days.length && from <= to;
+  const valid = dest && days.length && from <= to && backFrom <= backTo;
   const shown = opts ? (showAll ? opts : opts.slice(0, 6)) : [];
 
   const first = !status.routes.length;
@@ -480,7 +525,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
     </>
   ) : dest ? (
     <>
-      <span className="muted small">{!days.length ? "Pick at least one day" : from > to ? "The leave window ends before it starts" : ""}</span>
+      <span className="muted small">{!days.length ? "Pick at least one day" : from > to || backFrom > backTo ? "A time window ends before it starts" : ""}</span>
       <button className="primary" disabled={!valid || state.busy} onClick={generate}>{state.busy ? "Working it out…" : "Show route options"}</button>
     </>
   ) : null;
@@ -499,6 +544,11 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
             <div><label htmlFor="from">Leave between</label><input id="from" type="time" value={from} onChange={(e) => { setFrom(e.target.value); setOpts(null); }} /></div>
             <div><label htmlFor="to">and</label><input id="to" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
           </div>
+          <div className="field-row">
+            <div><label htmlFor="bfrom">Head home between</label><input id="bfrom" type="time" value={backFrom} onChange={(e) => { setBackFrom(e.target.value); setOpts(null); }} /></div>
+            <div><label htmlFor="bto">and</label><input id="bto" type="time" value={backTo} onChange={(e) => setBackTo(e.target.value)} /></div>
+          </div>
+          <p className="hint">Park and ride brings you back to the same stop for your car, so the trip home counts too.</p>
           <div className="label">Days</div>
           <DayPicker days={days} setDays={(d) => { setDays(d); setOpts(null); }} />
           <label htmlFor="parking">Parking if you drive all the way</label>
@@ -512,7 +562,8 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
       {opts && (
         <>
           <p className="modal-intro">
-            To <strong style={{ color: "var(--ink)" }}>{dest.label}</strong>, leaving at {from}. These are estimates without live traffic, quickest overall first.
+            To <strong style={{ color: "var(--ink)" }}>{dest.label}</strong>, leaving at {from} and heading home at {backFrom}. These are estimates
+            without live traffic, best overall first, counting both trips.
           </p>
           <div className="options-head">
             <span className="label" style={{ margin: 0 }}>{opts.length} options</span>
@@ -525,10 +576,11 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
                 <label className="choice" key={k}>
                   <input type="checkbox" checked={on} onChange={(e) => setChosen(e.target.checked ? [...chosen, k] : chosen.filter((x) => x !== k))} />
                   <span className="title"><span className="rank">{i + 1}</span>{o.kind === "drive" ? "Drive all the way" : `Park at ${o.name}`}{o.unofficial ? <span className="tag est" style={{ marginLeft: 8 }}>Unofficial</span> : null}</span>
-                  <span className="mins">{o.totalMins != null ? `${o.totalMins} min` : "No trams"}</span>
+                  <span className="mins">{o.totalMins == null ? "No trams" : o.return?.totalMins != null ? `${o.totalMins} + ${o.return.totalMins} min` : `${o.totalMins} min`}</span>
                   <span className="desc">
                     {o.tram?.alight ? `Drive ${o.driveMins} · tram ${o.tram.tramMins} to ${o.tram.alight}, every ${o.tram.headwayMins} · walk ${o.tram.walkMins}` : o.kind === "drive" ? `Drive ${o.driveMins} · park · walk ${o.walkMins}` : "No useful tram from here at that time"}
-                    {o.cost ? ` · ${money(o.cost.total)} a day` : ""}{o.parkingFull ? " · car park usually full by then" : ""}
+                    {o.return?.tram?.from ? ` · back from ${o.return.tram.from}` : ""}
+                    {o.cost ? ` · ${money(o.cost.total)} a day` : ""}{o.parkingFull ? " · car park usually full by then" : ""}{o.noReturn ? " · no direct tram back then" : ""}
                   </span>
                 </label>
               );
@@ -546,13 +598,15 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
 function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
   const [from, setFrom] = useState(hhmm(route.leave_from));
   const [to, setTo] = useState(hhmm(route.leave_to));
+  const [backFrom, setBackFrom] = useState(hhmm(route.return_from) || EXTRAS.returnFrom);
+  const [backTo, setBackTo] = useState(hhmm(route.return_to) || EXTRAS.returnTo);
   const [days, setDays] = useState(route.days);
   const [parking, setParking] = useState(String(route.parking_cost ?? 0));
   const [active, setActive] = useState(route.active);
   const [err, setErr] = useState(null);
   const local = useContext(Local);
   async function save() {
-    const patch = { leave_from: from, leave_to: to, days, parking_cost: Number(parking) || 0, ...(active !== route.active && { active }) };
+    const patch = { leave_from: from, leave_to: to, return_from: backFrom, return_to: backTo, days, parking_cost: Number(parking) || 0, ...(active !== route.active && { active }) };
     if (local) {
       try { store.updateRoute(route.id, patch, max); return onSaved(); } catch (e) { return setErr(friendly(e, local)); }
     }
@@ -566,11 +620,15 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
   return (
     <Modal title="Edit route" onClose={onClose}
       actions={<><button className="ghost danger" style={{ marginLeft: -10 }} onClick={remove}>Delete route</button>
-        <div className="row"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!days.length || from > to} onClick={save}>Save</button></div></>}>
+        <div className="row"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!days.length || from > to || backFrom > backTo} onClick={save}>Save</button></div></>}>
       <p className="modal-intro">{route.mode === "drive" ? "Drive all the way" : "Park and ride"} to {route.dest_label}</p>
       <div className="field-row">
         <div><label htmlFor="efrom">Leave between</label><input id="efrom" type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
         <div><label htmlFor="eto">and</label><input id="eto" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+      </div>
+      <div className="field-row">
+        <div><label htmlFor="ebfrom">Head home between</label><input id="ebfrom" type="time" value={backFrom} onChange={(e) => setBackFrom(e.target.value)} /></div>
+        <div><label htmlFor="ebto">and</label><input id="ebto" type="time" value={backTo} onChange={(e) => setBackTo(e.target.value)} /></div>
       </div>
       <div className="label">Days</div>
       <DayPicker days={days} setDays={setDays} />
@@ -636,7 +694,7 @@ function AutoRoutesModal({ status, onClose, onSaved }) {
                   <input type="checkbox" checked={checked} disabled={full} onChange={() => toggle(x.route.id)} />
                   <span className="title">{x.route.mode === "drive" ? "Drive all the way" : `Park at ${x.name}`}</span>
                   <span className="mins">{x.journey?.totalMins != null ? `${x.journey.totalMins} min` : ""}</span>
-                  <span className="desc">Leave {hhmm(x.route.leave_from)}–{hhmm(x.route.leave_to)} · {daysText(x.route.days)}</span>
+                  <span className="desc">Leave {hhmm(x.route.leave_from)}–{hhmm(x.route.leave_to)}{x.route.return_from ? `, back ${hhmm(x.route.return_from)}` : ""} · {daysText(x.route.days)}</span>
                 </label>
               );
             })}

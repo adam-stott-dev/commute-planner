@@ -50,7 +50,7 @@
         "tags": [
           "Journeys"
         ],
-        "description": "Every Metrolink park and ride plus driving all the way from `from` to `to`, best first. Drive times are estimates (no live traffic); trams use the timetable (direct trams only). Both points must be in Greater Manchester. Give either `at`, or a usual leave time (`leave`) with `days` to plan the next such morning. Signed-in callers default to their own mpg.",
+        "description": "Every Metrolink park and ride plus driving all the way from `from` to `to`, best first. Drive times are estimates (no live traffic); trams use the timetable (direct trams only). Both points must be in Greater Manchester. Give either `at`, or a usual leave time (`leave`) with `days` to plan the next such morning. Add `return` (HH:MM) to include the trip home that day: walk to a stop, a direct tram back to the same park and ride where the car is, then drive home (or walk back to the car park and drive). Ranking then counts both trips, and the tram fare is one daily cap covering both. Signed-in callers default to their own mpg.",
         "parameters": [
           {
             "name": "from",
@@ -100,6 +100,17 @@
               "type": "string"
             },
             "example": "1,2,3,4,5"
+          },
+          {
+            "name": "return",
+            "in": "query",
+            "required": false,
+            "description": "When you head home from the destination, HH:MM on the same day as the outward trip (optional)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{2}:\\d{2}$"
+            },
+            "example": "17:30"
           },
           {
             "name": "parking",
@@ -163,6 +174,11 @@
                     "leaveAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "returnAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "When the trip home sets off (only with `return`)"
                     },
                     "estimated": {
                       "type": "boolean",
@@ -1079,6 +1095,15 @@
                           "type": "string",
                           "example": "08:30"
                         },
+                        "return_from": {
+                          "type": "string",
+                          "example": "17:00",
+                          "description": "Start of the window you head home in (default 17:00)"
+                        },
+                        "return_to": {
+                          "type": "string",
+                          "example": "18:00"
+                        },
                         "days": {
                           "type": "array",
                           "items": {
@@ -1105,7 +1130,7 @@
       "patch": {
         "operationId": "updateRoute",
         "summary": "Update a route",
-        "description": "Change a route's leave window, days, parking cost or whether it's automatic.",
+        "description": "Change a route's leave window, home window, days, parking cost or whether it's automatic.",
         "tags": [
           "Your account"
         ],
@@ -1169,6 +1194,15 @@
                   "leave_to": {
                     "type": "string",
                     "example": "08:30"
+                  },
+                  "return_from": {
+                    "type": "string",
+                    "example": "17:00",
+                    "description": "Start of the window you head home in (default 17:00)"
+                  },
+                  "return_to": {
+                    "type": "string",
+                    "example": "18:00"
                   },
                   "days": {
                     "type": "array",
@@ -1671,7 +1705,7 @@
               "integer",
               "null"
             ],
-            "description": "Door to door; null when no suitable tram runs"
+            "description": "Door to door for the outward trip; null when no suitable tram runs"
           },
           "driveMins": {
             "type": "integer"
@@ -1694,16 +1728,27 @@
               "integer",
               "null"
             ],
-            "description": "Minutes plus cost at \u00a330 an hour; lower is better"
+            "description": "Minutes (both trips when `return` is given) plus cost at \u00a330 an hour; lower is better"
           },
           "noTrams": {
             "type": "boolean"
+          },
+          "noReturn": {
+            "type": "boolean",
+            "description": "With `return`: no direct tram back to the park and ride around then"
           },
           "parkingFull": {
             "type": "boolean"
           },
           "estimated": {
             "type": "boolean"
+          },
+          "dayMins": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "With `return`: both trips together"
           },
           "cost": {
             "type": "object",
@@ -1746,6 +1791,13 @@
                 "cheapest"
               ]
             }
+          },
+          "return": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "With `return`: the trip home, always estimated. leaveAt and homeAt (HH:MM), totalMins (null when no tram goes back), walkMins, parkMins, driveMins, km, and for park and ride the tram leg (board stop `from`, `alight` = the park and ride, wait, tram minutes and next departures)."
           }
         }
       }

@@ -13,7 +13,11 @@ export const POST = apiRoute(async (request, ctx, { local, supabase }) => {
   const list = Array.isArray(b.routes) ? b.routes.slice(0, 20) : [];
   const rows = list.map(routeInput);
   if (!rows.length || rows.some((r) => !r)) return apiError(400, "invalid_parameter", "Each route needs a Greater Manchester destination, a mode, a leave window and days.");
-  const { data, error } = await supabase.from("routes").insert(rows).select("id");
+  let { data, error } = await supabase.from("routes").insert(rows).select("id");
+  // Before migration 0006 there are no return_from/return_to columns: save the routes without them.
+  if (error && /return_(from|to)/.test(String(error.message))) {
+    ({ data, error } = await supabase.from("routes").insert(rows.map(({ return_from, return_to, ...r }) => r)).select("id"));
+  }
   if (error) return routeError(error);
   return apiJson({ ids: data.map((r) => r.id) }, { status: 201 });
 }, { auth: "user" });
