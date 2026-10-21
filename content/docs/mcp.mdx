@@ -19,7 +19,12 @@ every tool call counts as one API request. The assistant can't make a key itself
 your MCP client once:
 
 1. Sign in on the [API keys](/docs/api-keys) page and create a key (call it something like "Claude").
-2. Add the server to your client with the key as a bearer token, as below.
+2. Straight after you create it, the page shows **Add to Cursor** and **Add to VS Code** buttons, plus ready-to-copy
+   setup for Claude Code, Claude and ChatGPT connectors, and other clients, all with your key filled in.
+   Or set the client up by hand, as below.
+
+Each account has one key, and a key is only shown once. If you already have one and didn't save it, revoke it and
+create a new one (anything using the old key will need the new one).
 
 Revoking the key on the API keys page cuts the assistant off straight away.
 
@@ -50,7 +55,7 @@ The exact file and key names vary a little between clients; the URL and header a
 
 ### Clients that only take a URL
 
-Some clients, including custom connectors in the Claude apps, only let you enter a URL. Put the key in it:
+Some clients, including custom connectors in Claude and ChatGPT, only let you enter a URL. Put the key in it:
 
 ```
 https://YOUR-DOMAIN/api/mcp?api_key=YOUR_KEY

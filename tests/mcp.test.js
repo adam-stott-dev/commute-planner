@@ -183,3 +183,14 @@ test("every tool's request names a handler the route wires up", () => {
     assert.ok(wired.has(t.request(args).handler), t.name);
   }
 });
+
+test("setup links carry the server URL and the key", async () => {
+  const { mcpSetup } = await import("../lib/mcp/links.js");
+  const s = mcpSetup("https://example.test", "ck_abc+/=");
+  const cursor = new URL(s.cursor);
+  assert.equal(cursor.searchParams.get("name"), "commuter");
+  assert.deepEqual(JSON.parse(atob(cursor.searchParams.get("config"))), { url: "https://example.test/api/mcp", headers: { Authorization: "Bearer ck_abc+/=" } });
+  assert.deepEqual(JSON.parse(decodeURIComponent(s.vscode.slice("vscode:mcp/install?".length))), { name: "commuter", type: "http", url: "https://example.test/api/mcp", headers: { Authorization: "Bearer ck_abc+/=" } });
+  assert.equal(new URL(s.urlWithKey).searchParams.get("api_key"), "ck_abc+/=");
+  assert.match(s.claudeCode, /^claude mcp add --transport http commuter https:\/\/example\.test\/api\/mcp --header "Authorization: Bearer ck_abc\+\/="$/);
+});
