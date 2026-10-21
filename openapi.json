@@ -1048,6 +1048,15 @@
                         "dest_label": {
                           "type": "string"
                         },
+                        "dest_nickname": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 40,
+                          "description": "Nickname for the destination, such as Work or Gym, shown instead of its address. Blank or null removes it.",
+                          "example": "Work"
+                        },
                         "dest_lat": {
                           "type": "number"
                         },
@@ -1105,7 +1114,7 @@
       "patch": {
         "operationId": "updateRoute",
         "summary": "Update a route",
-        "description": "Change a route's leave window, days, parking cost or whether it's automatic.",
+        "description": "Change a route's destination nickname, leave window, days, parking cost or whether it's automatic.",
         "tags": [
           "Your account"
         ],
@@ -1162,6 +1171,15 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "dest_nickname": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 40,
+                    "description": "Nickname for the destination, such as Work or Gym, shown instead of its address. Blank or null removes it.",
+                    "example": "Work"
+                  },
                   "leave_from": {
                     "type": "string",
                     "example": "07:00"
@@ -1694,7 +1712,7 @@
               "integer",
               "null"
             ],
-            "description": "Minutes plus cost at \u00a330 an hour; lower is better"
+            "description": "Minutes plus cost at £30 an hour; lower is better"
           },
           "noTrams": {
             "type": "boolean"

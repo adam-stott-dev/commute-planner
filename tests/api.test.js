@@ -275,6 +275,11 @@ test("the app's edits only accept sensible values", () => {
   assert.deepEqual(routePatch({ active: 0, leave_from: "06:30", user_id: "x" }), { active: false, paused_by_user: true, leave_from: "06:30" });
   assert.deepEqual(routePatch({ active: true }), { active: true, paused_by_user: false });
   assert.equal(routePatch({ days: [0] }), null);
+  // Destination nicknames: tidied, capped at 40 characters, blank removes it.
+  assert.equal(routeInput({ ...r, dest_nickname: "  My   gym " }).dest_nickname, "My gym");
+  assert.equal(routeInput(r).dest_nickname, null);
+  assert.deepEqual(routePatch({ dest_nickname: "   " }), { dest_nickname: null });
+  assert.equal(routePatch({ dest_nickname: "x".repeat(60) }).dest_nickname.length, 40);
   const at = nextLeave("07:30", [1], new Date("2026-10-20T12:00:00Z")); // a Tuesday: next Monday
   assert.equal(at.toISOString(), "2026-10-26T07:30:00.000Z");
 });

@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import * as store from "@/lib/local-store.js";
 import { EXTRAS } from "@/lib/engine/config.js";
+import { cleanNickname, NICKNAME_MAX } from "@/lib/nickname.js";
 
 // True in no-database mode: no sign-in, and this browser keeps the data (lib/local-store.js).
 const Local = createContext(false);
@@ -42,7 +43,7 @@ function Dashboard() {
   const local = useContext(Local);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
-  const [modal, setModal] = useState(null); // "home" | "add" | "auto" | { edit: route }
+  const [modal, setModal] = useState(null); // "home" | "add" | "auto" | { edit: route } | { rename: group }
   const [refreshedAt, setRefreshedAt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -133,7 +134,7 @@ function Dashboard() {
         </div>
       </div>
       {offline && refreshedAt > 0 && <p className="notice">You're offline, so these are the times from the last refresh at {clock(refreshedAt)}.</p>}
-      {groups.map((g) => <DestGroup key={g.key} group={g} onEdit={(route) => setModal({ edit: route })} />)}
+      {groups.map((g) => <DestGroup key={g.key} group={g} onEdit={(route) => setModal({ edit: route })} onRename={() => setModal({ rename: g })} />)}
       {!status.routes.length && (
         <div className="card empty">
           <h2>No routes yet</h2>
@@ -165,6 +166,7 @@ function Dashboard() {
       {modal === "home" && <HomeModal profile={status.profile} onClose={() => setModal(status.profile?.home_lat == null ? "home" : null)} onSaved={saved} />}
       {modal === "add" && <AddRouteModal status={status} activeCount={activeCount} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "auto" && <AutoRoutesModal status={status} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal?.rename && <NicknameModal group={modal.rename} onClose={() => setModal(null)} onSaved={saved} />}
       {modal?.edit && <EditRouteModal route={modal.edit} activeCount={activeCount} max={status.maxRoutes} onClose={() => setModal(null)} onSaved={saved} />}
     </Freshness.Provider>
   );
@@ -195,18 +197,26 @@ function Header({ email, onSettings }) {
   );
 }
 
+// Routes to the same place, under the destination's nickname if it has one (its address stays alongside).
+const destKey = (r) => `${r.dest_label}|${Number(r.dest_lat).toFixed(4)}|${Number(r.dest_lon).toFixed(4)}`;
 function groupByDest(items) {
   const m = new Map();
   for (const it of items) {
-    const r = it.route, key = `${r.dest_label}|${r.dest_lat.toFixed(4)}|${r.dest_lon.toFixed(4)}`;
-    if (!m.has(key)) m.set(key, { key, label: r.dest_label, items: [] });
-    m.get(key).items.push(it);
+    const r = it.route, key = destKey(r);
+    if (!m.has(key)) m.set(key, { key, address: r.dest_label, nickname: null, items: [] });
+    const g = m.get(key);
+    g.nickname ||= r.dest_nickname || null;
+    g.items.push(it);
   }
-  for (const g of m.values()) g.items.sort((a, b) => (a.journey?.score ?? 1e9) - (b.journey?.score ?? 1e9));
+  for (const g of m.values()) {
+    g.label = g.nickname || g.address;
+    g.items.sort((a, b) => (a.journey?.score ?? 1e9) - (b.journey?.score ?? 1e9));
+  }
   return [...m.values()];
 }
+const destName = (r) => r.dest_nickname || r.dest_label;
 
-function DestGroup({ group, onEdit }) {
+function DestGroup({ group, onEdit, onRename }) {
   const usable = group.items.filter((i) => i.journey && i.journey.totalMins != null && !i.journey.parkingFull);
   const best = usable[0]?.route.id;
   const fastest = usable.reduce((a, b) => (!a || b.journey.totalMins < a.journey.totalMins ? b : a), null)?.route.id;
@@ -215,8 +225,14 @@ function DestGroup({ group, onEdit }) {
   return (
     <section className="group">
       <div className="group-head">
-        <h2>To {group.label}</h2>
-        <span className="muted small">{group.items.length} option{group.items.length === 1 ? "" : "s"}, best first</span>
+        <div>
+          <h2>To {group.label}</h2>
+          {group.nickname && <p className="sub small">{group.address}</p>}
+        </div>
+        <span className="muted small">
+          {group.items.length} option{group.items.length === 1 ? "" : "s"}, best first ·{" "}
+          <button className="link small" onClick={onRename}>{group.nickname ? "Rename" : "Add nickname"}</button>
+        </span>
       </div>
       {group.items.map((it) => (
         <RouteCard key={it.route.id} item={it} max={max} onEdit={() => onEdit(it.route)}
@@ -434,6 +450,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
   const [to, setTo] = useState("08:30");
   const [days, setDays] = useState([1, 2, 3, 4, 5]);
   const [parking, setParking] = useState("0");
+  const [nickname, setNickname] = useState("");
   const [opts, setOpts] = useState(null);
   const [chosen, setChosen] = useState([]);
   const [showAll, setShowAll] = useState(false);
@@ -456,16 +473,30 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
   async function save() {
     setState({ busy: true, error: null });
     const rows = opts.filter((o) => chosen.includes(optKey(o))).map((o, i) => ({
-      dest_label: dest.label, dest_lat: dest.lat, dest_lon: dest.lon,
+      dest_label: dest.label, dest_nickname: cleanNickname(nickname), dest_lat: dest.lat, dest_lon: dest.lon,
       mode: o.kind === "drive" ? "drive" : "park_ride", stop_id: o.kind === "drive" ? null : o.stop_id,
       parking_cost: o.kind === "drive" ? Number(parking) || 0 : 0,
       leave_from: from, leave_to: to, days, active: i < slots,
     }));
-    if (local) {
-      try { store.addRoutes(rows, status.maxRoutes); return onSaved(); }
-      catch (e) { return setState({ busy: false, error: friendly(e, local) }); }
-    }
-    try { await post("/me/routes", { routes: rows }); onSaved(); } catch (e) { setState({ busy: false, error: friendly(e) }); }
+    // Routes already going here take the same nickname, so the destination keeps one name.
+    const dest_nickname = rows[0].dest_nickname;
+    const others = status.routes.filter((x) => destKey(x.route) === destKey(rows[0]) && (x.route.dest_nickname || null) !== dest_nickname);
+    try {
+      if (local) {
+        store.addRoutes(rows, status.maxRoutes);
+        for (const x of others) store.updateRoute(x.route.id, { dest_nickname }, status.maxRoutes);
+      } else {
+        await post("/me/routes", { routes: rows });
+        for (const x of others) await send("PATCH", `/me/routes/${x.route.id}`, { dest_nickname });
+      }
+      onSaved();
+    } catch (e) { setState({ busy: false, error: friendly(e, local) }); }
+  }
+  // Picking a place already in use brings its nickname with it.
+  function pickDest(d) {
+    setDest(d); setOpts(null);
+    const same = status.routes.find((x) => destKey(x.route) === destKey({ dest_label: d.label, dest_lat: d.lat, dest_lon: d.lon }));
+    setNickname(same?.route.dest_nickname || "");
   }
   const valid = dest && days.length && from <= to;
   const shown = opts ? (showAll ? opts : opts.slice(0, 6)) : [];
@@ -487,12 +518,15 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
     <Modal title={opts ? "Choose routes to track" : "Add a route"} step={first && status.profile?.home_lat != null ? "Step 2 of 2" : null}
       onClose={first ? null : onClose} actions={actions}>
       {!opts && (!dest ? (
-        <AddressSearch label="Where are you going?" placeholder="Workplace address or postcode" onPick={(d) => { setDest(d); setOpts(null); }} autoFocus />
+        <AddressSearch label="Where are you going?" placeholder="Workplace address or postcode" onPick={pickDest} autoFocus />
       ) : (
         <><div className="label">Destination</div><div className="picked"><strong>{dest.label}</strong><button className="link small" onClick={() => { setDest(null); setOpts(null); }}>Change</button></div></>
       ))}
       {dest && !opts && (
         <>
+          <label htmlFor="nick">Nickname <span className="muted small">(optional)</span></label>
+          <input id="nick" value={nickname} maxLength={NICKNAME_MAX} onChange={(e) => setNickname(e.target.value)} placeholder="e.g. Work or Gym" autoComplete="off" />
+          <p className="hint">Shown instead of the address on your dashboard. You can change it later.</p>
           <div className="field-row">
             <div><label htmlFor="from">Leave between</label><input id="from" type="time" value={from} onChange={(e) => { setFrom(e.target.value); setOpts(null); }} /></div>
             <div><label htmlFor="to">and</label><input id="to" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
@@ -510,7 +544,7 @@ function AddRouteModal({ status, activeCount, onClose, onSaved }) {
       {opts && (
         <>
           <p className="modal-intro">
-            To <strong style={{ color: "var(--ink)" }}>{dest.label}</strong>, leaving at {from}. These are estimates without live traffic, quickest overall first.
+            To <strong style={{ color: "var(--ink)" }}>{cleanNickname(nickname) || dest.label}</strong>, leaving at {from}. These are estimates without live traffic, quickest overall first.
           </p>
           <div className="options-head">
             <span className="label" style={{ margin: 0 }}>{opts.length} options</span>
@@ -565,7 +599,7 @@ function EditRouteModal({ route, activeCount, max, onClose, onSaved }) {
     <Modal title="Edit route" onClose={onClose}
       actions={<><button className="ghost danger" style={{ marginLeft: -10 }} onClick={remove}>Delete route</button>
         <div className="row"><button onClick={onClose}>Cancel</button><button className="primary" disabled={!days.length || from > to} onClick={save}>Save</button></div></>}>
-      <p className="modal-intro">{route.mode === "drive" ? "Drive all the way" : "Park and ride"} to {route.dest_label}</p>
+      <p className="modal-intro">{route.mode === "drive" ? "Drive all the way" : "Park and ride"} to {destName(route)}{route.dest_nickname ? ` (${route.dest_label})` : ""}</p>
       <div className="field-row">
         <div><label htmlFor="efrom">Leave between</label><input id="efrom" type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
         <div><label htmlFor="eto">and</label><input id="eto" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></div>
@@ -642,6 +676,38 @@ function AutoRoutesModal({ status, onClose, onSaved }) {
         </div>
       ))}
       {on.size >= max && status.routes.length > max && <p className="warn-text">That's all {max} your plan covers. Untick one to choose another.</p>}
+      {state.error && <p className="err small">{state.error}</p>}
+    </Modal>
+  );
+}
+
+// Name a destination ("Work", "Gym"). Every route going there takes the same nickname; blank removes it.
+function NicknameModal({ group, onClose, onSaved }) {
+  const local = useContext(Local);
+  const [nickname, setNickname] = useState(group.nickname || "");
+  const [state, setState] = useState({ busy: false, error: null });
+  async function save(e) {
+    e?.preventDefault();
+    setState({ busy: true, error: null });
+    const dest_nickname = cleanNickname(nickname);
+    try {
+      for (const x of group.items) {
+        if ((x.route.dest_nickname || null) === dest_nickname) continue;
+        if (local) store.updateRoute(x.route.id, { dest_nickname }, Infinity);
+        else await send("PATCH", `/me/routes/${x.route.id}`, { dest_nickname });
+      }
+      onSaved();
+    } catch (err) { setState({ busy: false, error: err.message }); }
+  }
+  return (
+    <Modal title={group.nickname ? "Rename destination" : "Add a nickname"} onClose={onClose}
+      actions={<><span /><div className="row"><button onClick={onClose}>Cancel</button><button className="primary" disabled={state.busy} onClick={save}>{state.busy ? "Saving…" : "Save"}</button></div></>}>
+      <p className="modal-intro">{group.address}</p>
+      <form onSubmit={save}>
+        <label htmlFor="rnick">Nickname</label>
+        <input id="rnick" value={nickname} maxLength={NICKNAME_MAX} onChange={(e) => setNickname(e.target.value)} placeholder="e.g. Work or Gym" autoFocus autoComplete="off" />
+        <p className="hint">Leave it blank to show the address instead.</p>
+      </form>
       {state.error && <p className="err small">{state.error}</p>}
     </Modal>
   );

@@ -12,9 +12,11 @@ export const PATCH = apiRoute(async (request, ctx, { local, supabase }) => {
   const patch = routePatch(await body(request));
   if (!patch) return apiError(400, "invalid_parameter", "Leave times must be HH:MM and days ISO weekdays (1 = Monday).");
   let { data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id");
-  // Before migration 0003 there's no paused_by_user column: save the rest.
-  if (error && String(error.message).includes("paused_by_user")) {
-    delete patch.paused_by_user;
+  // Before migrations 0003 and 0004 there are no paused_by_user and dest_nickname columns: save the rest.
+  for (const col of ["paused_by_user", "dest_nickname"]) {
+    if (!error || !String(error.message).includes(col)) continue;
+    delete patch[col];
+    if (!Object.keys(patch).length) return apiError(400, "not_available", "Nicknames aren't set up on this server yet.");
     ({ data, error } = await supabase.from("routes").update(patch).eq("id", id).select("id"));
   }
   if (error) return routeError(error);
