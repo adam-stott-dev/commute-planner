@@ -133,7 +133,11 @@ label, .label { display: block; font-size: .85rem; font-weight: 550; color: var(
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 45%, transparent); }
   50% { opacity: .35; box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 0%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .status.live::before { animation: none; } }
+/* Refreshing: a small ring in the status colour spins where the dot was (same footprint, so the text doesn't move). */
+.status.loading::before { box-sizing: border-box; width: 9px; height: 9px; margin: -1px; background: none; box-shadow: none; opacity: 1;
+  border: 1.5px solid currentColor; border-right-color: transparent; animation: status-spin .8s linear infinite; }
+@keyframes status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .status.live::before, .status.loading::before { animation: none; } }
 
 /* Journey bar and its legs */
 .bar { display: flex; gap: 2px; height: 6px; margin: 2px 0 10px; }
