@@ -6,7 +6,7 @@ import { EXTRAS } from "@/lib/engine/config.js";
 // True in no-database mode: no sign-in, and this browser keeps the data (lib/local-store.js).
 const Local = createContext(false);
 // When the page last refreshed live times, and whether that's recent enough to call them live.
-const Freshness = createContext({ fresh: false, refreshedAt: 0 });
+const Freshness = createContext({ fresh: false, refreshedAt: 0, refreshing: false });
 const REFRESH_MS = EXTRAS.liveRefreshSecs * 1000;
 const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 const send = (method, path, body) => api(path, { method, body: JSON.stringify(body) });
@@ -120,7 +120,7 @@ function Dashboard() {
   const saved = () => { setModal(null); refresh(); };
 
   return (
-    <Freshness.Provider value={{ fresh, refreshedAt }}>
+    <Freshness.Provider value={{ fresh, refreshedAt, refreshing }}>
       <Header email={status.email} onSettings={() => setModal("home")} />
       <div className="page-head">
         <div>
@@ -230,10 +230,12 @@ function DestGroup({ group, onEdit }) {
 function RouteCard({ item, tags, max, onEdit }) {
   const { route, journey: j, live, takenAt, name } = item;
   const local = useContext(Local);
-  const { fresh, refreshedAt } = useContext(Freshness);
+  const { fresh, refreshedAt, refreshing } = useContext(Freshness);
   const [open, setOpen] = useState(false);
   // Flashing green while this route's live time came from the latest refresh; orange with its time once it's older.
   const current = live && fresh && refreshedAt - Date.parse(takenAt) < 2 * REFRESH_MS;
+  // A spinner replaces the dot while a refresh is fetching this route's live time.
+  const loading = refreshing && route.active;
   const t = j?.tram && j.tram.alight ? j.tram : null;
   const pct = (m) => `${(m / max) * 100}%`;
   const legs = !j || j.totalMins == null ? [] : [
@@ -279,7 +281,7 @@ function RouteCard({ item, tags, max, onEdit }) {
       </div>
       {open && <Details route={route} journey={j} />}
       <div className="route-foot">
-        <span className={`status${!j || !live ? "" : current ? " live" : " stale"}`}>
+        <span className={`status${!j || !live ? "" : current ? " live" : " stale"}${loading ? " loading" : ""}`} aria-busy={loading}>
           {!j ? "No times yet" : !live ? "Estimate" : current ? "Live" : `Last refreshed ${clock(takenAt)}`}
         </span>
         <div className="row">
