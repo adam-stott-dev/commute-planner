@@ -78,7 +78,8 @@ function Keys({ email }) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const json = await res.json().catch(() => ({}));
-    if (res.status === 401) await supabaseBrowser().auth.signOut();
+    // Local scope: only forget this browser's session, never sign the person out on their other devices.
+    if (res.status === 401) await supabaseBrowser().auth.signOut({ scope: "local" });
     if (!res.ok) throw new Error(json.error?.message || "Something went wrong. Try again.");
     return json;
   }
@@ -109,7 +110,7 @@ function Keys({ email }) {
     <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between gap-3 text-sm">
         <span className="text-fd-muted-foreground">Signed in as <strong className="text-fd-foreground">{email}</strong></span>
-        <button onClick={() => supabaseBrowser().auth.signOut()} className={quiet}>Sign out</button>
+        <button onClick={() => supabaseBrowser().auth.signOut({ scope: "local" })} className={quiet}>Sign out</button>
       </div>
 
       {created && (
