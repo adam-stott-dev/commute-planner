@@ -1,0 +1,88 @@
+---
+title: MCP server
+description: Use the API from Claude and other AI assistants over the Model Context Protocol.
+---
+
+The API is also an [MCP](https://modelcontextprotocol.io) server, so an AI assistant can look up trams and plan
+journeys for you directly. It lives at:
+
+```
+https://YOUR-DOMAIN/api/mcp
+```
+
+It uses the Streamable HTTP transport and works with clients on protocol versions `2025-03-26` to `2026-07-28`.
+
+## Your key
+
+The assistant uses **your API key**, with the same [limits](/docs/authentication#limits) as any other request:
+every tool call counts as one API request. The assistant can't make a key itself; you create one and give it to
+your MCP client once:
+
+1. Sign in on the [API keys](/docs/api-keys) page and create a key (call it something like "Claude").
+2. Add the server to your client with the key as a bearer token, as below.
+
+Revoking the key on the API keys page cuts the assistant off straight away.
+
+## Setting up a client
+
+### Claude Code
+
+```bash
+claude mcp add --transport http commuter https://YOUR-DOMAIN/api/mcp \
+  --header "Authorization: Bearer YOUR_KEY"
+```
+
+### Clients with a JSON config (Cursor, VS Code, Windsurf and others)
+
+```json
+{
+  "mcpServers": {
+    "commuter": {
+      "type": "http",
+      "url": "https://YOUR-DOMAIN/api/mcp",
+      "headers": { "Authorization": "Bearer YOUR_KEY" }
+    }
+  }
+}
+```
+
+The exact file and key names vary a little between clients; the URL and header are what matter.
+
+### Clients that only take a URL
+
+Some clients, including custom connectors in the Claude apps, only let you enter a URL. Put the key in it:
+
+```
+https://YOUR-DOMAIN/api/mcp?api_key=YOUR_KEY
+```
+
+This works, but the key is then part of the URL, which can end up in logs and client settings. Prefer the header
+wherever you can, and revoke the key if the URL is ever shared.
+
+## Tools
+
+| Tool | What it does | API endpoint |
+| --- | --- | --- |
+| `list_stops` | Search stops by name, or nearest first from a point | [List stops](/docs/api/stops/list-stops) |
+| `get_stop` | One stop with its platforms and lines | [Get a stop](/docs/api/stops/get-stop) |
+| `get_departures` | Next scheduled departures from a stop | [Get departures](/docs/api/stops/get-departures) |
+| `list_lines` | All Metrolink lines | [List routes](/docs/api/routes/list-routes) |
+| `get_line` | One line with its stops in order | [Get a route](/docs/api/routes/get-route) |
+| `list_park_and_rides` | The park and rides the journey planner considers | [List park and rides](/docs/api/journeys/list-park-and-rides) |
+| `plan_journey` | Every park and ride plus driving, ranked on time and cost | [Plan a journey](/docs/api/journeys/plan-journey) |
+| `search_places` | Coordinates for an address or postcode | [Search places](/docs/api/journeys/search-places) |
+| `get_status` | Whether the API is up and which timetable it uses | [Status](/docs/api/status/get-status) |
+
+Each tool takes the same parameters as its endpoint and returns the same JSON. All of them only read data. The
+[Your account](/docs/api/your-account/get-dashboard) endpoints aren't available over MCP.
+
+<Callout type="warn" title="Address search has low limits">
+  `search_places` uses a paid maps service, so it's limited to 2 calls a minute and 50 a day per key by default.
+  The server tells assistants to call it only when they need coordinates they don't already have.
+</Callout>
+
+## Errors
+
+API errors, such as an unknown stop or a rate limit, come back as tool results marked as errors, with the same
+message the API would send, so the assistant can read them and try again. A missing or revoked key is answered with
+`401 Unauthorized`, which most clients show as needing authentication.

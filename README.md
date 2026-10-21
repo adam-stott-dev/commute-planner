@@ -82,6 +82,11 @@ request calls `use_api_key`, which applies the key's limits and counts usage per
 Default limits: 60 a minute and 5,000 a day, and for endpoints that call TomTom (`/places`) 2 a minute and 50 a day.
 Over a limit returns 429 with `Retry-After`.
 
+**MCP server** (`/api/mcp`, `lib/mcp`): the same tools for AI assistants over MCP (Streamable HTTP, stateless, JSON
+only; protocol 2025-03-26 to 2026-07-28). Callers send their API key as `Authorization: Bearer` (or `?api_key=` for
+clients that only take a URL). Each tool call runs the matching `/api/v1` handler with that key, so it counts against
+the key's limits. `/me` isn't exposed. Docs: `/docs/mcp`.
+
 **Caching:** `/status` and the spec are cached by Vercel's CDN. Other answers are cached only in the caller's
 browser (the CDN can't check keys or sign-in): stops and lines for an hour, departures for 30 seconds, journeys for
 1 to 10 minutes, history for 2 minutes, address searches for a day (also kept on the server, so a repeat costs no

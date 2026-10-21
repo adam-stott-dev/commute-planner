@@ -1,4 +1,4 @@
 {
   "title": "Docs",
-  "pages": ["index", "quickstart", "api-keys", "authentication", "timetable-data", "self-hosting", "---API Reference---", "...api"]
+  "pages": ["index", "quickstart", "api-keys", "authentication", "mcp", "timetable-data", "self-hosting", "---API Reference---", "...api"]
 }
