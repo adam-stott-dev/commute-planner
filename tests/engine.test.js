@@ -20,8 +20,15 @@ test("suggestions rank every park and ride plus driving", () => {
   assert.ok(s.some((o) => o.kind === "drive" && o.cost.parking === 9));
 });
 
+// The first Friday inside the timetable (it is rebuilt weekly, so a fixed date would fall out of range).
+function fridayInTimetable() {
+  const d = new Date(`${timetableInfo.from}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + ((5 - d.getUTCDay() + 7) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
 test("tram leg picks the stop with the lowest wait + tram + walk", () => {
-  const t = tramLeg("Whitefield", work, "2026-10-16", 5, 470);
+  const t = tramLeg("Whitefield", work, fridayInTimetable(), 5, 470);
   assert.equal(t.mode, "tram");
   assert.equal(t.alight, "Deansgate-Castlefield");
   assert.ok(t.departures.length > 0);
