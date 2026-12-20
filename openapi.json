@@ -1301,6 +1301,67 @@
           }
         ]
       }
+    },
+    "/api/v1/me/insights": {
+      "get": {
+        "operationId": "getInsights",
+        "summary": "Get peak times for every route",
+        "description": "When traffic peaks on each of your routes, from the live checks already stored (never calls TomTom): typical, good-day and bad-day door-to-door time for each 5-minute leave time, best time to leave, peak, most reliable time, typical time by weekday and leave time, and each morning's typical time. Cached for 2 minutes.",
+        "tags": [
+          "Your account"
+        ],
+        "security": [
+          {
+            "AppSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your routes and their peak times.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Your routes and their peak times."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SignedOut"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "description": "Not from the Commute Planner app (these endpoints can't be used with an API key).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "description": "How many weeks of checks to use: 4, 8 or 12.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                4,
+                8,
+                12
+              ],
+              "default": 8
+            }
+          }
+        ]
+      }
     }
   },
   "components": {

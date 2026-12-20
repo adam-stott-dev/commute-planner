@@ -81,6 +81,30 @@ test("history finds the best slot in the window", () => {
   assert.ok(!h.slots.some((s) => s.slot === "08:30"));
 });
 
+test("insights find the peak, best time and weekday pattern from stored readings", () => {
+  const route = { id: "r1", leave_from: "07:00:00", leave_to: "08:00:00" };
+  const rows = [];
+  // Mon 16 Nov and Tue 17 Nov 2026 (Tuesday slower), a one-off outside the window, and flagged rows to ignore.
+  for (const [date, extra] of [["2026-11-16", 0], ["2026-11-17", 6], ["2026-11-23", 0]])
+    for (const [slot, t] of [["07:00", 40], ["07:30", 50], ["08:00", 45]])
+      rows.push({ route_id: "r1", local_date: date, slot: `${slot}:00`, total_mins: t + extra, drive_mins: 20, delay_mins: t - 40, flags: "" });
+  rows.push({ route_id: "r1", local_date: "2026-11-16", slot: "09:00", total_mins: 30, flags: "" });
+  rows.push({ route_id: "r1", local_date: "2026-11-16", slot: "07:00", total_mins: 5, flags: "e" });
+  rows.push({ route_id: "other", local_date: "2026-11-16", slot: "07:00", total_mins: 5, flags: "" });
+  const [x] = C.insights(rows, [route]);
+  assert.deepEqual(x.slots.map((s) => s.slot), ["07:00", "07:30", "08:00"]); // 09:00 seen on 1 day only
+  assert.equal(x.best.slot, "07:00");
+  assert.equal(x.peak.slot, "07:30");
+  assert.equal(x.peak.typicalMins, 50);
+  assert.equal(x.slots[1].delayMins, 10);
+  assert.deepEqual(x.weekdays.map((d) => d.dow), [1, 2]);
+  assert.equal(x.weekdays[1].slots["07:30"].typicalMins, 56);
+  assert.ok(x.weekdays[1].typicalMins > x.weekdays[0].typicalMins);
+  assert.deepEqual(x.mornings.map((m) => m.date), ["2026-11-16", "2026-11-17", "2026-11-23"]);
+  assert.equal(x.readings, 9);
+  assert.deepEqual(C.insights([], [route])[0].slots, []);
+});
+
 test("no-database mode only accepts sensible data from the browser", () => {
   assert.equal(C.cleanProfile({ home_lat: 51.5, home_lon: -0.1 }).home_lat, null); // London: outside the area
   assert.equal(C.cleanProfile({ home_lat: "", home_lon: "" }).home_lat, null);

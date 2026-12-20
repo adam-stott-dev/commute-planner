@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import * as store from "@/lib/local-store.js";
 import { EXTRAS } from "@/lib/engine/config.js";
+import Header from "./Header.jsx";
 
 // True in no-database mode: no sign-in, and this browser keeps the data (lib/local-store.js).
 const Local = createContext(false);
@@ -121,7 +122,7 @@ function Dashboard() {
 
   return (
     <Freshness.Provider value={{ fresh, refreshedAt, refreshing }}>
-      <Header email={status.email} onSettings={() => setModal("home")} />
+      <Header email={status.email} onSettings={() => setModal("home")} page="commute" />
       <div className="page-head">
         <div>
           <h1>Your commute</h1>
@@ -179,20 +180,6 @@ async function checkLocal() {
   if (!todo.length) return;
   const r = await post("/me/live-checks", { profile: d.profile, routes: todo });
   store.addReadings(r.rows || []);
-}
-
-function Header({ email, onSettings }) {
-  return (
-    <header className="topbar">
-      <span className="wordmark"><i aria-hidden="true" />Commute Planner</span>
-      {onSettings && (
-        <nav>
-          <button className="ghost sm" onClick={onSettings}>Settings</button>
-          {email && <form action="/auth/signout" method="post" onSubmit={store.forgetRefresh}><button className="ghost sm" title={email}>Sign out</button></form>}
-        </nav>
-      )}
-    </header>
-  );
 }
 
 function groupByDest(items) {
