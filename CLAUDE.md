@@ -34,7 +34,7 @@ of code, docs, examples, screenshots and commit messages. Use public places (e.g
   migration 0002, self-serve on /docs/api-keys (Fumadocs, same magic link), 1 per account unless an admin raises
   api_accounts.max_keys; per-key minute/day limits, much lower for TomTom endpoints (/places). /journeys never calls TomTom.
 - Live tram times: not possible for now. TfGM closed its developer portal (Oct 2026); existing API keys still work but
-  no new ones are issued, and Adam has none. Branch `archive/live-tram-times` holds a working implementation (TFGM_API_KEY) if that changes.
+  no new ones are issued, and Adam has none. A working implementation (TFGM_API_KEY) was built in Oct 2026 but not kept in this repo; ask Adam for it if that changes.
 
 ## Related
 - Adam's personal single-user site (a separate Vercel project, not in this repo). Its journeys end at
