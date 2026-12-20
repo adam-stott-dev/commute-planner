@@ -20,8 +20,15 @@ test("suggestions rank every park and ride plus driving", () => {
   assert.ok(s.some((o) => o.kind === "drive" && o.cost.parking === 9));
 });
 
+// The first Friday inside the timetable (it is rebuilt weekly, so a fixed date would fall out of range).
+function fridayInTimetable() {
+  const d = new Date(`${timetableInfo.from}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + ((5 - d.getUTCDay() + 7) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
 test("tram leg picks the stop with the lowest wait + tram + walk", () => {
-  const t = tramLeg("Whitefield", work, "2026-10-16", 5, 470);
+  const t = tramLeg("Whitefield", work, fridayInTimetable(), 5, 470);
   assert.equal(t.mode, "tram");
   assert.equal(t.alight, "Deansgate-Castlefield");
   assert.ok(t.departures.length > 0);
@@ -72,6 +79,30 @@ test("history finds the best slot in the window", () => {
   const h = C.history(readings, route);
   assert.equal(h.best, "07:15");
   assert.ok(!h.slots.some((s) => s.slot === "08:30"));
+});
+
+test("insights find the peak, best time and weekday pattern from stored readings", () => {
+  const route = { id: "r1", leave_from: "07:00:00", leave_to: "08:00:00" };
+  const rows = [];
+  // Mon 16 Nov and Tue 17 Nov 2026 (Tuesday slower), a one-off outside the window, and flagged rows to ignore.
+  for (const [date, extra] of [["2026-11-16", 0], ["2026-11-17", 6], ["2026-11-23", 0]])
+    for (const [slot, t] of [["07:00", 40], ["07:30", 50], ["08:00", 45]])
+      rows.push({ route_id: "r1", local_date: date, slot: `${slot}:00`, total_mins: t + extra, drive_mins: 20, delay_mins: t - 40, flags: "" });
+  rows.push({ route_id: "r1", local_date: "2026-11-16", slot: "09:00", total_mins: 30, flags: "" });
+  rows.push({ route_id: "r1", local_date: "2026-11-16", slot: "07:00", total_mins: 5, flags: "e" });
+  rows.push({ route_id: "other", local_date: "2026-11-16", slot: "07:00", total_mins: 5, flags: "" });
+  const [x] = C.insights(rows, [route]);
+  assert.deepEqual(x.slots.map((s) => s.slot), ["07:00", "07:30", "08:00"]); // 09:00 seen on 1 day only
+  assert.equal(x.best.slot, "07:00");
+  assert.equal(x.peak.slot, "07:30");
+  assert.equal(x.peak.typicalMins, 50);
+  assert.equal(x.slots[1].delayMins, 10);
+  assert.deepEqual(x.weekdays.map((d) => d.dow), [1, 2]);
+  assert.equal(x.weekdays[1].slots["07:30"].typicalMins, 56);
+  assert.ok(x.weekdays[1].typicalMins > x.weekdays[0].typicalMins);
+  assert.deepEqual(x.mornings.map((m) => m.date), ["2026-11-16", "2026-11-17", "2026-11-23"]);
+  assert.equal(x.readings, 9);
+  assert.deepEqual(C.insights([], [route])[0].slots, []);
 });
 
 test("no-database mode only accepts sensible data from the browser", () => {

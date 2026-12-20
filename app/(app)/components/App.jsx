@@ -3,11 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import * as store from "@/lib/local-store.js";
 import { EXTRAS } from "@/lib/engine/config.js";
 import { cleanNickname, NICKNAME_MAX } from "@/lib/nickname.js";
+import Header from "./Header.jsx";
 
 // True in no-database mode: no sign-in, and this browser keeps the data (lib/local-store.js).
 const Local = createContext(false);
 // When the page last refreshed live times, and whether that's recent enough to call them live.
-const Freshness = createContext({ fresh: false, refreshedAt: 0 });
+const Freshness = createContext({ fresh: false, refreshedAt: 0, refreshing: false });
 const REFRESH_MS = EXTRAS.liveRefreshSecs * 1000;
 const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
 const send = (method, path, body) => api(path, { method, body: JSON.stringify(body) });
@@ -121,8 +122,8 @@ function Dashboard() {
   const saved = () => { setModal(null); refresh(); };
 
   return (
-    <Freshness.Provider value={{ fresh, refreshedAt }}>
-      <Header email={status.email} onSettings={() => setModal("home")} />
+    <Freshness.Provider value={{ fresh, refreshedAt, refreshing }}>
+      <Header email={status.email} onSettings={() => setModal("home")} page="commute" />
       <div className="page-head">
         <div>
           <h1>Your commute</h1>
@@ -183,20 +184,6 @@ async function checkLocal() {
   store.addReadings(r.rows || []);
 }
 
-function Header({ email, onSettings }) {
-  return (
-    <header className="topbar">
-      <span className="wordmark"><i aria-hidden="true" />Commute Planner</span>
-      {onSettings && (
-        <nav>
-          <button className="ghost sm" onClick={onSettings}>Settings</button>
-          {email && <form action="/auth/signout" method="post" onSubmit={store.forgetRefresh}><button className="ghost sm" title={email}>Sign out</button></form>}
-        </nav>
-      )}
-    </header>
-  );
-}
-
 // Routes to the same place, under the destination's nickname if it has one (its address stays alongside).
 const destKey = (r) => `${r.dest_label}|${Number(r.dest_lat).toFixed(4)}|${Number(r.dest_lon).toFixed(4)}`;
 function groupByDest(items) {
@@ -246,10 +233,12 @@ function DestGroup({ group, onEdit, onRename }) {
 function RouteCard({ item, tags, max, onEdit }) {
   const { route, journey: j, live, takenAt, name } = item;
   const local = useContext(Local);
-  const { fresh, refreshedAt } = useContext(Freshness);
+  const { fresh, refreshedAt, refreshing } = useContext(Freshness);
   const [open, setOpen] = useState(false);
   // Flashing green while this route's live time came from the latest refresh; orange with its time once it's older.
   const current = live && fresh && refreshedAt - Date.parse(takenAt) < 2 * REFRESH_MS;
+  // A spinner replaces the dot while a refresh is fetching this route's live time.
+  const loading = refreshing && route.active;
   const t = j?.tram && j.tram.alight ? j.tram : null;
   const pct = (m) => `${(m / max) * 100}%`;
   const legs = !j || j.totalMins == null ? [] : [
@@ -295,7 +284,7 @@ function RouteCard({ item, tags, max, onEdit }) {
       </div>
       {open && <Details route={route} journey={j} />}
       <div className="route-foot">
-        <span className={`status${!j || !live ? "" : current ? " live" : " stale"}`}>
+        <span className={`status${!j || !live ? "" : current ? " live" : " stale"}${loading ? " loading" : ""}`} aria-busy={loading}>
           {!j ? "No times yet" : !live ? "Estimate" : current ? "Live" : `Last refreshed ${clock(takenAt)}`}
         </span>
         <div className="row">

@@ -1,7 +1,8 @@
 # Commuter: notes for Claude
 
-Multi-user commute planner for Greater Manchester (working name; shortlisted brands with .com/.uk/.co.uk free on
-15 Oct 2026: CommuteLark, CommuteRobin, CommuteWren, CommuteFinch, CommuteMaven, CommuteCrest). See README.md for setup.
+Multi-user commute planner for Greater Manchester (working name; the brand is still to be chosen). See README.md for setup.
+This repository is public: keep personal details (addresses, postcodes, emails, Vercel/Supabase ids) and secrets out
+of code, docs, examples, screenshots and commit messages. Use public places (e.g. M2 5PD) in examples.
 
 ## Working agreements
 - Owner: Adam. Prefers direct, frank assessments; keep running costs at or near zero.
@@ -19,7 +20,7 @@ Multi-user commute planner for Greater Manchester (working name; shortlisted bra
 - Tram leg: direct trams only; alight at the stop with the lowest wait + tram + walk to the destination. Fares use the
   TfGM zone map (`FARES` in lib/engine/config.js, checked 15 Oct 2026).
 - TomTom: stick with TomTom. Free tier = 20,000 routing requests/month (≈35 free users at 2 routes, 1-hour windows).
-  Use a separate key from Adam's personal site (commute-steel.vercel.app), which uses ~15k/month on its own.
+  Use a separate key from Adam's personal site, which uses ~15k/month on its own.
 
 ## Status (15 Oct 2026)
 - Built and tested locally: schema (RLS/limits on local Postgres), engine + core tests, full onboarding flow in a
@@ -33,8 +34,8 @@ Multi-user commute planner for Greater Manchester (working name; shortlisted bra
   migration 0002, self-serve on /docs/api-keys (Fumadocs, same magic link), 1 per account unless an admin raises
   api_accounts.max_keys; per-key minute/day limits, much lower for TomTom endpoints (/places). /journeys never calls TomTom.
 - Live tram times: not possible for now. TfGM closed its developer portal (Oct 2026); existing API keys still work but
-  no new ones are issued, and Adam has none. Closed PR #3 holds a working implementation (TFGM_API_KEY) if that changes.
+  no new ones are issued, and Adam has none. Branch `archive/live-tram-times` holds a working implementation (TFGM_API_KEY) if that changes.
 
 ## Related
-- Personal single-user site: commute-steel.vercel.app (Vercel project `commute`), not in this repo. Its journeys end at
+- Adam's personal single-user site (a separate Vercel project, not in this repo). Its journeys end at
   St Peter's Square or Market Street with no walk; it has a 5-minute weekday morning job storing readings in Vercel Blob.

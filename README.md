@@ -118,3 +118,8 @@ https://odata.tfgm.com/opendata/downloads/TfGMgtfsnew.zip, six weeks ahead. It r
 covers the next four weeks with a normal service, then pushes to main (Vercel redeploys). If anything fails it commits
 nothing and GitHub emails you. Run it by hand from the Actions tab ("Run workflow"). To do it locally instead:
 `python3 scripts/build_timetable.py TfGMgtfsnew.zip [last-date]`, commit and push.
+
+## Licence
+
+No licence is granted. The code is public to read, but all rights are reserved: you may not copy, modify or
+redistribute it without permission. The tram timetable comes from TfGM under the Open Government Licence.
