@@ -1,7 +1,67 @@
-# Commute Planner
+<p align="center">
+  <img src="docs/brand/logo.svg" width="88" height="88" alt="Commute Planner logo">
+</p>
 
-Find the quickest way into work across Greater Manchester: drive to a Metrolink park and ride and take the tram,
-or drive all the way, ranked on live traffic, tram timetables and cost.
+<h1 align="center">Commute Planner</h1>
+
+<p align="center">
+  <b>Park and ride or drive?</b> The quickest, cheapest way into work across Greater Manchester,<br>
+  ranked on live traffic, the Metrolink timetable and what each option costs you.
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#how-it-ranks-your-options">How it ranks</a> ·
+  <a href="#public-api-and-docs">API</a> ·
+  <a href="#setup">Run your own</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard comparing park and ride at Navigation Road and Brooklands with driving all the way to Central Library, M2 5PD" width="820">
+</p>
+
+> Screenshots use sample data: a trip from Altrincham to Central Library (M2 5PD) with made-up traffic readings.
+
+## Features
+
+- **Every option, side by side.** Enter home and where you're going, and it compares all 16 Metrolink park and rides
+  (plus an unofficial one) with driving all the way, each split into drive, park and wait, tram and walk.
+- **Ranked on time and money.** Fuel, parking and the Metrolink daily cap are worked out for each option, then folded
+  into one score so you can see the real trade-off. Tagged **Best**, **Fastest** and **Cheapest**.
+- **Live traffic.** The dashboard refreshes TomTom traffic times every minute while it's open, and a background job
+  checks your routes during your leave window, so a history builds up.
+- **Best time to leave.** Charts of when traffic peaks for each route, by leave time and by day of the week.
+- **Tram times built in.** TfGM's published timetable, refreshed weekly, picks the stop to get off at that gets you
+  there soonest.
+- **Light and dark, phone and desktop.** One responsive web app; no install needed.
+- **An open API.** The app runs on the same `/api/v1` that anyone can use with a free key: journeys, Metrolink stops,
+  lines and scheduled departures.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/route-options.png" alt="Choosing which of 18 options to track"><br><sub><b>Add a route.</b> Every option, estimated and ranked, before you track any.</sub></td>
+    <td width="50%"><img src="docs/screenshots/charts.png" alt="Charts of journey time by leave time for three routes"><br><sub><b>Charts.</b> When traffic peaks, and the best and most reliable time to leave.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/dashboard-dark.png" alt="The dashboard in dark mode"><br><sub><b>Dark mode</b> follows your system setting.</sub></td>
+    <td width="50%"><img src="docs/screenshots/onboarding.png" alt="First run: choosing a home address"><br><sub><b>First run.</b> Home address, then a destination. That's the whole setup.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/mobile.png" alt="The dashboard on a phone" width="300"><br><sub><b>On your phone.</b></sub></td>
+    <td width="50%"><img src="docs/screenshots/docs.png" alt="API documentation site"><br><sub><b>API docs</b> at <code>/docs</code>, with a playground for every endpoint.</sub></td>
+  </tr>
+</table>
+
+## How it ranks your options
+
+Each option's door-to-door time is drive + park and wait for a tram + tram + walk (or drive + park + walk). The daily
+cost (fuel at your mpg, parking, and the Metrolink contactless daily cap for the zones you travel) is converted to
+minutes at £30 an hour, so £1 counts as 2 minutes. The lowest total is **Best**. Only direct trams are used, and the
+app gets off at whichever stop gives the lowest wait + tram + walk to where you're going.
+
+## How the app works
 
 - **Sign in** with an email magic link (Supabase Auth).
 - **First run:** enter your home address, then a destination. The app suggests every park and ride option plus
@@ -34,6 +94,8 @@ scripts/build-metrolink.mjs  builds data/metrolink.json from TfGM's GTFS zip (ru
 supabase/migrations/ database schema, policies and plan limits
 scripts/build_timetable.py   rebuilds lib/engine/timetable-data.js from TfGM's GTFS zip
 tests/               `npm test` (plain Node)
+docs/brand, docs/screenshots   logo, social preview image and README screenshots
+app/icon.svg, app/apple-icon.png   favicon and home screen icon
 ```
 
 ## No-database mode (TomTom only)
